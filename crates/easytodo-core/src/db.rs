@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS todos (
     project           TEXT,
     note              TEXT,
     pinned            INTEGER NOT NULL DEFAULT 0,
+    sort_order        REAL NOT NULL DEFAULT 0,
     status            TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'done')),
     created_by        TEXT NOT NULL DEFAULT 'manual' CHECK (created_by IN ('manual', 'ai')),
     created_source    TEXT,
@@ -56,6 +57,7 @@ impl TodoStore {
         let store = Self { db_path };
         let conn = store.connect()?;
         conn.execute_batch(SCHEMA_SQL)?;
+        ensure_sort_order_column(&conn)?;
         Ok(store)
     }
 
@@ -154,7 +156,7 @@ impl TodoStore {
         if status == "done" {
             sql.push_str(" ORDER BY completed_at DESC, updated_at DESC");
         } else {
-            sql.push_str(" ORDER BY CASE status WHEN 'open' THEN 0 ELSE 1 END, pinned DESC, created_at DESC");
+            sql.push_str(" ORDER BY CASE status WHEN 'open' THEN 0 ELSE 1 END, pinned DESC, sort_order ASC, created_at DESC");
         }
 
         let limit = filter.limit.unwrap_or(200).clamp(1, 1000);
@@ -194,7 +196,7 @@ impl TodoStore {
     pub fn snapshot(&self) -> Result<TodoSnapshot> {
         let conn = self.connect()?;
         let mut open_stmt = conn.prepare(
-            "SELECT * FROM todos WHERE status = 'open' ORDER BY pinned DESC, created_at DESC",
+            "SELECT * FROM todos WHERE status = 'open' ORDER BY pinned DESC, sort_order ASC, created_at DESC",
         )?;
         let open: Vec<Todo> = open_stmt
             .query_map([], Self::row_to_todo)?
@@ -346,20 +348,94 @@ impl TodoStore {
         let now = Utc::now().to_rfc3339();
 
         let conn = self.connect()?;
-        conn.execute(
-            "UPDATE todos SET title = ?1, project = ?2, note = ?3, pinned = ?4, updated_at = ?5 WHERE id = ?6",
-            params![
-                next_title,
-                next_project,
-                next_note,
-                if next_pinned { 1 } else { 0 },
-                now,
-                input.id
-            ],
-        )?;
+        if next_pinned != existing.pinned {
+            let next_sort = next_top_sort_order(&conn, next_pinned)?;
+            conn.execute(
+                "UPDATE todos SET title = ?1, project = ?2, note = ?3, pinned = ?4, sort_order = ?5, updated_at = ?6 WHERE id = ?7",
+                params![
+                    next_title,
+                    next_project,
+                    next_note,
+                    if next_pinned { 1 } else { 0 },
+                    next_sort,
+                    now,
+                    input.id
+                ],
+            )?;
+        } else {
+            conn.execute(
+                "UPDATE todos SET title = ?1, project = ?2, note = ?3, pinned = ?4, updated_at = ?5 WHERE id = ?6",
+                params![
+                    next_title,
+                    next_project,
+                    next_note,
+                    if next_pinned { 1 } else { 0 },
+                    now,
+                    input.id
+                ],
+            )?;
+        }
 
         self.get_todo(&input.id)?
             .ok_or_else(|| CoreError::NotFound(input.id))
+    }
+
+    /// Persist custom manual drag order for open todos (and optional cross-pin-boundary state update).
+    pub fn reorder_open_todos(
+        &self,
+        ordered_ids: &[String],
+        updated_pin: Option<(&str, bool)>,
+    ) -> Result<()> {
+        if ordered_ids.is_empty() && updated_pin.is_none() {
+            return Ok(());
+        }
+        let now = Utc::now().to_rfc3339();
+        let mut conn = self.connect()?;
+        let tx = conn.transaction()?;
+
+        if let Some((pin_id, pin_val)) = updated_pin {
+            tx.execute(
+                "UPDATE todos SET pinned = ?1, updated_at = ?2 WHERE id = ?3 AND status = 'open'",
+                params![if pin_val { 1 } else { 0 }, now, pin_id],
+            )?;
+        }
+
+        // Preserve any open items not present in `ordered_ids` (e.g. when reordering within a filtered project tab)
+        // by rewriting sort_order across the full merged open list, or spacing the provided subset cleanly.
+        let mut stmt = tx.prepare(
+            "SELECT id, sort_order FROM todos WHERE status = 'open' ORDER BY pinned DESC, sort_order ASC, created_at DESC",
+        )?;
+        let existing: Vec<(String, f64)> = stmt
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        drop(stmt);
+
+        let id_set: HashSet<&str> = ordered_ids.iter().map(String::as_str).collect();
+        let mut ordered_iter = ordered_ids.iter();
+        let mut merged_ids: Vec<String> = Vec::with_capacity(existing.len());
+        for (eid, _) in &existing {
+            if id_set.contains(eid.as_str()) {
+                if let Some(next_id) = ordered_iter.next() {
+                    merged_ids.push(next_id.clone());
+                }
+            } else {
+                merged_ids.push(eid.clone());
+            }
+        }
+        for rest in ordered_iter {
+            merged_ids.push(rest.clone());
+        }
+
+        for (idx, id) in merged_ids.iter().enumerate() {
+            let order_val = (idx as f64) * 1000.0;
+            tx.execute(
+                "UPDATE todos SET sort_order = ?1 WHERE id = ?2 AND status = 'open'",
+                params![order_val, id],
+            )?;
+        }
+
+        tx.commit()?;
+        Ok(())
     }
 
     pub fn complete_todo(
@@ -531,6 +607,47 @@ impl TodoStore {
     }
 }
 
+fn ensure_sort_order_column(conn: &Connection) -> Result<()> {
+    let mut stmt = conn.prepare("PRAGMA table_info(todos)")?;
+    let cols: Vec<String> = stmt
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<rusqlite::Result<_>>()?;
+    drop(stmt);
+
+    if !cols.iter().any(|c| c == "sort_order") {
+        conn.execute_batch("ALTER TABLE todos ADD COLUMN sort_order REAL NOT NULL DEFAULT 0;")?;
+        // Backfill existing open todos in their current visual order so migration is seamless
+        let mut q = conn.prepare(
+            "SELECT id FROM todos WHERE status = 'open' ORDER BY pinned DESC, created_at DESC",
+        )?;
+        let ids: Vec<String> = q
+            .query_map([], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        drop(q);
+        for (idx, id) in ids.iter().enumerate() {
+            conn.execute(
+                "UPDATE todos SET sort_order = ?1 WHERE id = ?2",
+                params![(idx as f64) * 1000.0, id],
+            )?;
+        }
+    }
+
+    conn.execute_batch(
+        "CREATE INDEX IF NOT EXISTS idx_todos_status_pinned_sort
+            ON todos(status, pinned DESC, sort_order ASC, created_at DESC);",
+    )?;
+    Ok(())
+}
+
+fn next_top_sort_order(conn: &Connection, pinned: bool) -> Result<f64> {
+    let min_order: Option<f64> = conn.query_row(
+        "SELECT MIN(sort_order) FROM todos WHERE status = 'open' AND pinned = ?1",
+        params![if pinned { 1 } else { 0 }],
+        |row| row.get(0),
+    )?;
+    Ok(min_order.unwrap_or(1000.0) - 1000.0)
+}
+
 fn insert_todo_conn(
     conn: &Connection,
     title: &str,
@@ -546,18 +663,20 @@ fn insert_todo_conn(
         ActorKind::Ai => UnreadEvent::AiCreated,
         ActorKind::Manual => UnreadEvent::None,
     };
+    let sort_order = next_top_sort_order(conn, pinned)?;
 
     conn.execute(
         "INSERT INTO todos (
-            id, title, project, note, pinned, status,
+            id, title, project, note, pinned, sort_order, status,
             created_by, created_source, unread_event, created_at, updated_at
-        ) VALUES (?1, ?2, ?3, ?4, ?5, 'open', ?6, ?7, ?8, ?9, ?9)",
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'open', ?7, ?8, ?9, ?10, ?10)",
         params![
             id,
             title,
             project,
             note,
             if pinned { 1 } else { 0 },
+            sort_order,
             created_by.as_str(),
             created_source,
             unread.as_str(),
@@ -772,5 +891,81 @@ mod tests {
         assert_eq!(projects.len(), 1);
         assert_eq!(projects[0].project, "work-api");
         assert_eq!(projects[0].open_count, 1);
+    }
+
+    #[test]
+    fn reorder_and_pin_preserve_order() {
+        let dir = tempdir().unwrap();
+        let store = TodoStore::open(dir.path().join("reorder.db")).unwrap();
+
+        let t1 = store
+            .add_todo(NewTodoInput {
+                title: "第一项".into(),
+                ..Default::default()
+            })
+            .unwrap()
+            .todo;
+        let t2 = store
+            .add_todo(NewTodoInput {
+                title: "第二项".into(),
+                ..Default::default()
+            })
+            .unwrap()
+            .todo;
+        let t3 = store
+            .add_todo(NewTodoInput {
+                title: "第三项".into(),
+                ..Default::default()
+            })
+            .unwrap()
+            .todo;
+
+        // Default: newest on top (t3, t2, t1)
+        let snap = store.snapshot().unwrap();
+        assert_eq!(
+            snap.open.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+            vec![t3.id.as_str(), t2.id.as_str(), t1.id.as_str()]
+        );
+
+        // Drag reorder to (t1, t3, t2)
+        store
+            .reorder_open_todos(&[t1.id.clone(), t3.id.clone(), t2.id.clone()], None)
+            .unwrap();
+        let snap2 = store.snapshot().unwrap();
+        assert_eq!(
+            snap2.open.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+            vec![t1.id.as_str(), t3.id.as_str(), t2.id.as_str()]
+        );
+
+        // Pin t2 -> rises to #1
+        store
+            .update_todo(UpdateTodoInput {
+                id: t2.id.clone(),
+                pinned: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        let snap3 = store.snapshot().unwrap();
+        assert_eq!(
+            snap3.open.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+            vec![t2.id.as_str(), t1.id.as_str(), t3.id.as_str()]
+        );
+        assert!(snap3.open[0].pinned);
+
+        // Drag t3 above pinned t2 -> adopts pinned=true and stays at #1
+        store
+            .reorder_open_todos(
+                &[t3.id.clone(), t2.id.clone(), t1.id.clone()],
+                Some((&t3.id, true)),
+            )
+            .unwrap();
+        let snap4 = store.snapshot().unwrap();
+        assert_eq!(
+            snap4.open.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+            vec![t3.id.as_str(), t2.id.as_str(), t1.id.as_str()]
+        );
+        assert!(snap4.open[0].pinned);
+        assert!(snap4.open[1].pinned);
+        assert!(!snap4.open[2].pinned);
     }
 }

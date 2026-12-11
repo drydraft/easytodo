@@ -474,11 +474,12 @@ mod imp {
         let wa = query_work_area();
         let w = (width_logical * scale_factor).round() as i32;
         let h = (height_logical * scale_factor).round() as i32;
-        let margin_x = (12.0 * scale_factor).round() as i32;
-        let margin_y = (10.0 * scale_factor).round() as i32;
 
-        let x = (wa.right - w - margin_x).max(wa.left + margin_x);
-        let y = (wa.bottom - h - margin_y).max(wa.top + margin_y);
+        // Popover host includes transparent shadow padding (16px top/left, 12px right, 10px bottom),
+        // so docking the host flush with work-area right/bottom keeps the visible 380px shell
+        // positioned at the exact 12px right / 10px bottom margin above the taskbar.
+        let x = (wa.right - w).max(wa.left);
+        let y = (wa.bottom - h).max(wa.top);
 
         let hwnd = hwnd_raw as HWND;
         unsafe {

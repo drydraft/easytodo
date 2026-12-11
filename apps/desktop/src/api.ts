@@ -20,11 +20,21 @@ export const api = {
   }) => invoke<Todo>('add_todo', args),
   updateTodo: (args: {
     id: string;
-    title?: string | null;
-    project?: string | null;
-    note?: string | null;
-    pinned?: boolean | null;
+    title?: string;
+    project?: string;
+    note?: string;
+    pinned?: boolean;
   }) => invoke<Todo>('update_todo', args),
+  reorderTodos: (args: {
+    orderedIds: string[];
+    pinnedId?: string | null;
+    pinnedValue?: boolean | null;
+  }) =>
+    invoke<void>('reorder_todos', {
+      orderedIds: args.orderedIds,
+      pinnedId: args.pinnedId ?? null,
+      pinnedValue: args.pinnedValue ?? null,
+    }),
   completeTodo: (id: string, reason?: string) =>
     invoke<Todo>('complete_todo', { id, reason: reason ?? null }),
   reopenTodo: (id: string) => invoke<Todo>('reopen_todo', { id }),

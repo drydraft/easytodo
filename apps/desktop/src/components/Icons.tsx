@@ -156,6 +156,26 @@ export function IconTrash({ size = 13, className }: IconProps) {
   );
 }
 
+export function IconGrip({ size = 12, className }: IconProps) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      fill="currentColor"
+      className={className}
+      aria-hidden="true"
+    >
+      <circle cx="5.6" cy="4.2" r="1.15" />
+      <circle cx="10.4" cy="4.2" r="1.15" />
+      <circle cx="5.6" cy="8" r="1.15" />
+      <circle cx="10.4" cy="8" r="1.15" />
+      <circle cx="5.6" cy="11.8" r="1.15" />
+      <circle cx="10.4" cy="11.8" r="1.15" />
+    </svg>
+  );
+}
+
 export function IconNote({ size = 12, className }: IconProps) {
   return (
     <svg {...baseProps(size, className)}>
@@ -177,6 +197,15 @@ export function IconCheck({ size = 13, className }: IconProps) {
   return (
     <svg {...baseProps(size, className)} strokeWidth={1.8}>
       <path d="M3.2 8.4L6.4 11.6L12.8 4.8" />
+    </svg>
+  );
+}
+
+export function IconCheckDouble({ size = 15, className }: IconProps) {
+  return (
+    <svg {...baseProps(size, className)} strokeWidth={1.5}>
+      <path className="ack-check-front" d="M1.7 8.4L4.6 11.3L9.9 5.2" />
+      <path className="ack-check-back" d="M7.9 10.6L8.6 11.3L14.1 5.2" />
     </svg>
   );
 }
@@ -206,6 +235,23 @@ export function IconChevronLeft({ size = 12, className }: IconProps) {
   return (
     <svg {...baseProps(size, className)}>
       <path d="M10 3.5L5.5 8L10 12.5" />
+    </svg>
+  );
+}
+
+export function IconChevronDown({ size = 12, className }: IconProps) {
+  return (
+    <svg {...baseProps(size, className)}>
+      <path d="M3.5 6L8 10.5L12.5 6" />
+    </svg>
+  );
+}
+
+export function IconEdit({ size = 13, className }: IconProps) {
+  return (
+    <svg {...baseProps(size, className)}>
+      <path d="M10.8 2.9L13.1 5.2L5.8 12.5L3 13L3.5 10.2L10.8 2.9Z" />
+      <path d="M9.4 4.3L11.7 6.6" />
     </svg>
   );
 }

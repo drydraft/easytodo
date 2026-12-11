@@ -37,9 +37,9 @@ const TRAY_UNREAD_PNG: &[u8] = include_bytes!("../icons/tray-unread.png");
 const TRAY_DARK_NORMAL_PNG: &[u8] = include_bytes!("../icons/tray-dark-normal.png");
 const TRAY_DARK_UNREAD_PNG: &[u8] = include_bytes!("../icons/tray-dark-unread.png");
 
-const POPOVER_W: f64 = 380.0;
-const POPOVER_H: f64 = 540.0;
-const TOAST_W: f64 = 336.0;
+const POPOVER_W: f64 = 408.0;
+const POPOVER_H: f64 = 566.0;
+const TOAST_W: f64 = 396.0;
 const TOAST_H: f64 = 116.0;
 
 struct AppState {
@@ -121,7 +121,6 @@ fn show_popover(app: &AppHandle, focus_quick_input: bool) {
     if let Some(win) = app.get_webview_window("popover") {
         let scale = win.scale_factor().unwrap_or(1.0);
         if let Some(hwnd) = hwnd_of(&win) {
-            win32_taskbar::apply_rounded_window(hwnd);
             win32_taskbar::position_popover_above_tray(hwnd, scale, POPOVER_W, POPOVER_H);
         }
         let _ = win.show();
@@ -512,8 +511,8 @@ fn update_todo(
     state: State<'_, AppState>,
     id: String,
     title: Option<String>,
-    project: Option<Option<String>>,
-    note: Option<Option<String>>,
+    project: Option<String>,
+    note: Option<String>,
     pinned: Option<bool>,
 ) -> Result<Todo, String> {
     let todo = state
@@ -523,13 +522,41 @@ fn update_todo(
         .update_todo(UpdateTodoInput {
             id,
             title,
-            project,
-            note,
+            project: project.map(|s| {
+                let t = s.trim();
+                if t.is_empty() { None } else { Some(t.to_string()) }
+            }),
+            note: note.map(|s| {
+                let t = s.trim();
+                if t.is_empty() { None } else { Some(t.to_string()) }
+            }),
             pinned,
         })
         .map_err(|e| e.to_string())?;
     emit_todos_changed(&app);
     Ok(todo)
+}
+
+#[tauri::command]
+fn reorder_todos(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    ordered_ids: Vec<String>,
+    pinned_id: Option<String>,
+    pinned_value: Option<bool>,
+) -> Result<(), String> {
+    let pin_update = match (pinned_id.as_deref(), pinned_value) {
+        (Some(pid), Some(pval)) => Some((pid, pval)),
+        _ => None,
+    };
+    state
+        .store
+        .lock()
+        .map_err(|e| e.to_string())?
+        .reorder_open_todos(&ordered_ids, pin_update)
+        .map_err(|e| e.to_string())?;
+    emit_todos_changed(&app);
+    Ok(())
 }
 
 #[tauri::command]
@@ -689,13 +716,13 @@ async fn activate_taskbar_strip(
     if let Ok(mut k) = state.active_focus_key.lock() {
         *k = Some(t_key);
     };
+    if let Some(id) = target_id {
+        let _ = pop.emit("popover-focus-todo", FocusPayload { id, is_done });
+    }
     if !is_open {
         show_popover(&app, false);
     } else {
         let _ = pop.set_focus();
-    }
-    if let Some(id) = target_id {
-        let _ = pop.emit("popover-focus-todo", FocusPayload { id, is_done });
     }
     Ok(())
 }
@@ -748,7 +775,6 @@ async fn focus_todo_from_toast(
             *k = Some(key);
         };
     }
-    show_popover(&app, false);
     if let Some(pop) = app.get_webview_window("popover") {
         let _ = pop.emit(
             "popover-focus-todo",
@@ -758,6 +784,7 @@ async fn focus_todo_from_toast(
             },
         );
     }
+    show_popover(&app, false);
     Ok(())
 }
 
@@ -1131,6 +1158,7 @@ fn main() {
             get_snapshot,
             add_todo,
             update_todo,
+            reorder_todos,
             complete_todo,
             reopen_todo,
             delete_todo,
@@ -1209,9 +1237,6 @@ fn main() {
 
             // 2. Popover blur-to-hide (WS_EX_NOACTIVATE taskbar strip never steals focus, so clicks work cleanly)
             if let Some(pop) = app.get_webview_window("popover") {
-                if let Some(hwnd) = hwnd_of(&pop) {
-                    win32_taskbar::apply_rounded_window(hwnd);
-                }
                 let pop_app = handle.clone();
                 pop.on_window_event(move |ev| {
                     if let WindowEvent::Focused(false) = ev {

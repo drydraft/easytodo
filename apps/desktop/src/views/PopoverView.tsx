@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
-import { api, formatLocalDate, formatLocalTime } from '../api';
+import { announceScreenReader, api, formatLocalDate, formatLocalTime } from '../api';
 import {
   BrandMark,
   IconAiCheck,
@@ -9,15 +9,24 @@ import {
   IconCheck,
   IconChevronRight,
   IconClose,
-  IconNote,
-  IconPin,
   IconPlus,
   IconReturn,
   IconSearch,
   IconSettings,
-  IconTrash,
   IconUndo,
 } from '../components/Icons';
+import {
+  getUpwardStackDeckHeight,
+  TodoCardItem,
+} from '../components/TodoCardItem';
+import {
+  LinearScrollbar,
+  type LinearScrollbarHandle,
+} from '../components/LinearScrollbar';
+import {
+  attachLinearElasticScroll,
+  type LinearScrollController,
+} from '../utils/smoothScroll';
 import type { AppSettings, FocusPayload, Todo, TodoSnapshot } from '../types';
 
 const EMPTY_SNAP: TodoSnapshot = {
@@ -29,6 +38,18 @@ const EMPTY_SNAP: TodoSnapshot = {
 };
 
 const DEFAULT_MANUAL_REASONS = new Set(['手动划掉', '从任务栏划掉', '已完结', '']);
+const MAX_POPOVER_SHELL_H = 540;
+const DECK_SECTION_PAD_Y = 28; // 14px top + 14px bottom
+const MIN_HISTORY_STAGE_H = 268;
+const HOVER_INTENT_MS = 95;
+const EXPAND_SETTLE_MS = 550;
+const COLLAPSE_SETTLE_MS = 480;
+
+// Feature-detect CSS sibling-index() using a literal time unit (never var())
+const NEEDS_SIBLING_FALLBACK =
+  typeof CSS === 'undefined' ||
+  typeof CSS.supports !== 'function' ||
+  !CSS.supports('transition-delay: calc(sibling-index() * 0.1s)');
 
 type UndoAction =
   | { kind: 'complete'; id: string; title: string }
@@ -40,8 +61,27 @@ type UndoAction =
       pinned: boolean;
     };
 
+interface PointerDragSession {
+  pointerId: number;
+  handleEl: HTMLButtonElement;
+  id: string;
+  title: string;
+  fromIndex: number;
+  dropIndex: number;
+  startY: number;
+  lastClientY: number;
+  startScrollTop: number;
+  active: boolean;
+  autoScrollRaf: number;
+  lastAutoScrollAt: number;
+}
+
 function isImeComposing(e: React.KeyboardEvent): boolean {
   return e.nativeEvent.isComposing || e.keyCode === 229;
+}
+
+function clamp(v: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, v));
 }
 
 export function PopoverView() {
@@ -50,6 +90,7 @@ export function PopoverView() {
   const [quickText, setQuickText] = useState('');
   const [suggestIdx, setSuggestIdx] = useState(0);
   const [filter, setFilter] = useState<string>('__all__');
+  const [featuredTodoId, setFeaturedTodoId] = useState<string | null>(null);
   const [activeFocusKey, setActiveFocusKey] = useState<string | null>(null);
   const [selectedIdx, setSelectedIdx] = useState<number>(-1);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -58,26 +99,204 @@ export function PopoverView() {
   const [editProject, setEditProject] = useState('');
   const [undoBar, setUndoBar] = useState<UndoAction | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [historyHidden, setHistoryHidden] = useState(true);
   const [historyQuery, setHistoryQuery] = useState('');
   const [confirmClearHistory, setConfirmClearHistory] = useState(false);
 
+  // Poised hover-intent + adaptive expand state (always opens compact upward-stacked)
+  const [panelExpanded, setPanelExpanded] = useState(false);
+  const [deckPeeking, setDeckPeeking] = useState(false);
+  const [deckTransitioning, setDeckTransitioning] = useState(false);
+
+  // Session-locked stage height: prevents pointer drift / target loss on complete, undo, filter, or history
+  const [stageHeightPx, setStageHeightPx] = useState<number | null>(null);
+  const [scrollOverflowing, setScrollOverflowing] = useState(false);
+
+  // Per-row non-blocking choreography states (Complete / Undo / Delete)
+  const [completingIds, setCompletingIds] = useState<Set<string>>(() => new Set());
+  const [undoingIds, setUndoingIds] = useState<Set<string>>(() => new Set());
+  const [deletingIds, setDeletingIds] = useState<Set<string>>(() => new Set());
+
+  // Drag-to-reorder & keyboard grab-move-drop state
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [kbGrabbedId, setKbGrabbedId] = useState<string | null>(null);
+
   const quickInputRef = useRef<HTMLInputElement>(null);
   const editTitleRef = useRef<HTMLInputElement>(null);
+  const historySearchRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const historyBodyRef = useRef<HTMLDivElement>(null);
+  const scrollInnerRef = useRef<HTMLDivElement>(null);
+  const deckRef = useRef<HTMLDivElement>(null);
+  const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const liveRegionRef = useRef<HTMLDivElement>(null);
+  const historyScrollRef = useRef<HTMLDivElement>(null);
+  const historyScrollInnerRef = useRef<HTMLDivElement>(null);
+
+  const slotElsRef = useRef<Map<string, HTMLDivElement>>(new Map());
+  const pendingFlipRectsRef = useRef<Map<string, DOMRect> | null>(null);
+  const settledCardIdRef = useRef<string | null>(null);
+
+  const dragSessionRef = useRef<PointerDragSession | null>(null);
+  const kbGrabOriginOrderRef = useRef<Todo[] | null>(null);
+  const kbGrabMovedRef = useRef<boolean>(false);
+  const ignoringKbBlurRef = useRef<boolean>(false);
+
+  const popScrollCtrlRef = useRef<LinearScrollController | null>(null);
+  const historyScrollCtrlRef = useRef<LinearScrollController | null>(null);
+  const popScrollbarRef = useRef<LinearScrollbarHandle>(null);
+  const historyScrollbarRef = useRef<LinearScrollbarHandle>(null);
+  const thumbDraggingRef = useRef<boolean>(false);
+
   const undoTimerRef = useRef<number | null>(null);
+  const transitionTimerRef = useRef<number | null>(null);
+  const intentTimerRef = useRef<number | null>(null);
+  const leaveTimerRef = useRef<number | null>(null);
+
+  const openedAtRef = useRef<number>(0);
+  const shellHoveredRef = useRef<boolean>(false);
+  const closeDeadZoneActiveRef = useRef<boolean>(false);
+  const keyboardPinnedRef = useRef<boolean>(false);
+  const panelExpandedRef = useRef<boolean>(panelExpanded);
+  panelExpandedRef.current = panelExpanded;
+  const scrollOverflowingRef = useRef<boolean>(scrollOverflowing);
+  scrollOverflowingRef.current = scrollOverflowing;
+
+  // Monotonic session-locked expanded height (only unlocks when collapsing back to compact or hiding)
+  const lockedExpandedHRef = useRef<number | null>(null);
+  const allowGrowOnNextLayoutRef = useRef<boolean>(false);
+
+  const completingRef = useRef<Set<string>>(new Set());
+  const deletingRef = useRef<Set<string>>(new Set());
+  const undoingRef = useRef<Set<string>>(new Set());
+  undoingRef.current = undoingIds;
+  const editingIdRef = useRef<string | null>(editingId);
+  editingIdRef.current = editingId;
+  const historyOpenRef = useRef<boolean>(historyOpen);
+  historyOpenRef.current = historyOpen;
+  const quickTextRef = useRef<string>(quickText);
+  quickTextRef.current = quickText;
   const snapRef = useRef(snap);
   snapRef.current = snap;
   const filterRef = useRef(filter);
   filterRef.current = filter;
+  const draggingIdRef = useRef<string | null>(draggingId);
+  draggingIdRef.current = draggingId;
+  const kbGrabbedIdRef = useRef<string | null>(kbGrabbedId);
+  kbGrabbedIdRef.current = kbGrabbedId;
+
+  const registerSlotEl = useCallback((id: string, el: HTMLDivElement | null) => {
+    if (el) {
+      slotElsRef.current.set(id, el);
+    } else {
+      slotElsRef.current.delete(id);
+    }
+  }, []);
+
+  const clearHoverTimers = useCallback(() => {
+    if (intentTimerRef.current) {
+      window.clearTimeout(intentTimerRef.current);
+      intentTimerRef.current = null;
+    }
+    if (leaveTimerRef.current) {
+      window.clearTimeout(leaveTimerRef.current);
+      leaveTimerRef.current = null;
+    }
+  }, []);
+
+  const hasInteractionLock = useCallback(() => {
+    return (
+      editingIdRef.current !== null ||
+      historyOpenRef.current ||
+      quickTextRef.current.trim().length > 0 ||
+      completingRef.current.size > 0 ||
+      deletingRef.current.size > 0 ||
+      undoingRef.current.size > 0 ||
+      draggingIdRef.current !== null ||
+      kbGrabbedIdRef.current !== null ||
+      thumbDraggingRef.current
+    );
+  }, []);
+
+  const markTransitionWindow = useCallback((ms: number) => {
+    setDeckTransitioning(true);
+    if (transitionTimerRef.current) window.clearTimeout(transitionTimerRef.current);
+    transitionTimerRef.current = window.setTimeout(() => {
+      transitionTimerRef.current = null;
+      setDeckTransitioning(false);
+    }, ms);
+  }, []);
+
+  const expandPanel = useCallback(
+    (pinForKeyboard = false, withMotion = true) => {
+      clearHoverTimers();
+      closeDeadZoneActiveRef.current = false;
+      setDeckPeeking(false);
+      if (pinForKeyboard) {
+        keyboardPinnedRef.current = true;
+      }
+      if (panelExpandedRef.current) return;
+      panelExpandedRef.current = true;
+      setPanelExpanded(true);
+      if (withMotion) {
+        markTransitionWindow(EXPAND_SETTLE_MS);
+      } else {
+        if (transitionTimerRef.current) {
+          window.clearTimeout(transitionTimerRef.current);
+          transitionTimerRef.current = null;
+        }
+        setDeckTransitioning(false);
+      }
+    },
+    [clearHoverTimers, markTransitionWindow],
+  );
+
+  const collapsePanel = useCallback(
+    (instant = false) => {
+      clearHoverTimers();
+      closeDeadZoneActiveRef.current = false;
+      setDeckPeeking(false);
+      keyboardPinnedRef.current = false;
+      lockedExpandedHRef.current = null;
+      allowGrowOnNextLayoutRef.current = false;
+      setSelectedIdx(-1);
+      setEditingId(null);
+      setHistoryOpen(false);
+      setKbGrabbedId(null);
+      popScrollCtrlRef.current?.resetToTop(true);
+      if (!panelExpandedRef.current) return;
+      panelExpandedRef.current = false;
+      setPanelExpanded(false);
+      if (instant) {
+        if (transitionTimerRef.current) {
+          window.clearTimeout(transitionTimerRef.current);
+          transitionTimerRef.current = null;
+        }
+        setDeckTransitioning(false);
+      } else {
+        markTransitionWindow(COLLAPSE_SETTLE_MS);
+      }
+    },
+    [clearHoverTimers, markTransitionWindow],
+  );
+
+  const scheduleHoverCollapse = useCallback(() => {
+    if (leaveTimerRef.current) window.clearTimeout(leaveTimerRef.current);
+    const scrolled = (scrollRef.current?.scrollTop ?? 0) > 8;
+    const delayMs = scrolled ? 580 : 420;
+    leaveTimerRef.current = window.setTimeout(() => {
+      leaveTimerRef.current = null;
+      if (shellHoveredRef.current || keyboardPinnedRef.current || hasInteractionLock()) {
+        return;
+      }
+      collapsePanel(false);
+    }, delayMs);
+  }, [collapsePanel, hasInteractionLock]);
 
   const showUndoBar = useCallback((action: UndoAction) => {
     setUndoBar(action);
     if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
     undoTimerRef.current = window.setTimeout(() => {
       setUndoBar(null);
-    }, 4200);
+    }, 4400);
   }, []);
 
   const refresh = useCallback(async () => {
@@ -87,6 +306,19 @@ export function PopoverView() {
     } catch {
       // ignore transient errors
     }
+  }, []);
+
+  // Capture current viewport rects of every card slot for smooth FLIP animations on reorder/pin
+  const captureFlipRects = useCallback((raisedId: string | null = null) => {
+    const rects = new Map<string, DOMRect>();
+    for (const [id, el] of slotElsRef.current.entries()) {
+      if (typeof el.getAnimations === 'function') {
+        el.getAnimations().forEach((a) => a.finish());
+      }
+      rects.set(id, el.getBoundingClientRect());
+    }
+    pendingFlipRectsRef.current = rects;
+    settledCardIdRef.current = raisedId;
   }, []);
 
   const scrollAndFocus = useCallback((id: string, isDone: boolean) => {
@@ -104,11 +336,55 @@ export function PopoverView() {
             scroller.scrollTop +
             (elRect.top - scRect.top) -
             (scroller.clientHeight / 2 - elRect.height / 2);
-          scroller.scrollTo({ top: Math.max(0, nextTop), behavior: 'smooth' });
+          if (popScrollCtrlRef.current) {
+            popScrollCtrlRef.current.scrollToY(Math.max(0, nextTop), false);
+          } else {
+            scroller.scrollTo({ top: Math.max(0, nextTop), behavior: 'smooth' });
+          }
           el.focus({ preventScroll: true });
         }
       });
     });
+  }, []);
+
+  // Attach Linear smooth + elastic scroll engines to main list and history sheet
+  useEffect(() => {
+    const scrollEl = scrollRef.current;
+    const innerEl = scrollInnerRef.current;
+    if (!scrollEl || !innerEl) return;
+    const ctrl = attachLinearElasticScroll(scrollEl, innerEl, {
+      maxBouncePx: 18,
+      isEnabled: () =>
+        !historyOpenRef.current &&
+        draggingIdRef.current === null &&
+        (panelExpandedRef.current || scrollOverflowingRef.current),
+      onVisualUpdate: (st) => {
+        popScrollbarRef.current?.update(st);
+      },
+    });
+    popScrollCtrlRef.current = ctrl;
+    return () => {
+      ctrl.destroy();
+      popScrollCtrlRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const hScroll = historyScrollRef.current;
+    const hInner = historyScrollInnerRef.current;
+    if (!hScroll || !hInner) return;
+    const ctrl = attachLinearElasticScroll(hScroll, hInner, {
+      maxBouncePx: 14,
+      isEnabled: () => historyOpenRef.current,
+      onVisualUpdate: (st) => {
+        historyScrollbarRef.current?.update(st);
+      },
+    });
+    historyScrollCtrlRef.current = ctrl;
+    return () => {
+      ctrl.destroy();
+      historyScrollCtrlRef.current = null;
+    };
   }, []);
 
   useEffect(() => {
@@ -123,8 +399,14 @@ export function PopoverView() {
         setSettings(ev.payload);
       }),
       listen('popover-opened', () => {
+        openedAtRef.current = performance.now();
+        shellHoveredRef.current = false;
+        closeDeadZoneActiveRef.current = false;
+        keyboardPinnedRef.current = false;
+        setFeaturedTodoId(null);
+        setActiveFocusKey(null);
+        collapsePanel(true);
         refresh();
-        setSelectedIdx(-1);
         setTimeout(() => quickInputRef.current?.focus(), 30);
         setTimeout(() => {
           api.clearUnread().catch(() => {});
@@ -132,6 +414,20 @@ export function PopoverView() {
       }),
       listen<FocusPayload>('popover-focus-todo', async (ev) => {
         const { id, isDone } = ev.payload;
+        openedAtRef.current = performance.now();
+        setActiveFocusKey(`${isDone ? 'done' : 'open'}:${id}`);
+
+        if (!isDone) {
+          // Promote clicked taskbar/toast open todo to Card #1 immediately (zero flash)
+          setFeaturedTodoId(id);
+          setHistoryOpen(false);
+          popScrollCtrlRef.current?.resetToTop(true);
+        } else {
+          setFeaturedTodoId(null);
+          setHistoryOpen(false);
+          expandPanel(true, true);
+        }
+
         let currentSnap = snapRef.current;
         try {
           currentSnap = await api.getSnapshot();
@@ -139,6 +435,7 @@ export function PopoverView() {
         } catch {
           // use cached snap
         }
+
         if (!isDone) {
           const target = currentSnap.open.find((t) => t.id === id);
           if (target) {
@@ -150,22 +447,31 @@ export function PopoverView() {
               setFilter('__all__');
             }
           }
+        } else {
+          scrollAndFocus(id, true);
         }
-        setActiveFocusKey(`${isDone ? 'done' : 'open'}:${id}`);
-        scrollAndFocus(id, isDone);
         api.clearUnread().catch(() => {});
       }),
       listen('popover-clear-focus', () => {
+        shellHoveredRef.current = false;
+        closeDeadZoneActiveRef.current = false;
+        keyboardPinnedRef.current = false;
         setActiveFocusKey(null);
-        setSelectedIdx(-1);
+        setFeaturedTodoId(null);
+        setConfirmClearHistory(false);
+        setUndoBar(null);
+        collapsePanel(true);
       }),
     ];
 
     return () => {
       if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+      if (transitionTimerRef.current) window.clearTimeout(transitionTimerRef.current);
+      clearHoverTimers();
+      document.documentElement.classList.remove('is-dragging-card');
       unlisteners.forEach((p) => p.then((u) => u()));
     };
-  }, [refresh, scrollAndFocus]);
+  }, [refresh, scrollAndFocus, expandPanel, collapsePanel, clearHoverTimers]);
 
   // All known project names (from open + todayDone + history) for fast # autocomplete
   const knownProjects = useMemo(() => {
@@ -196,13 +502,42 @@ export function PopoverView() {
     setSuggestIdx(0);
   }, [hashMatch?.[1]]);
 
-  const applyProjectSuggestion = useCallback(
-    (projName: string) => {
-      setQuickText((prev) => prev.replace(/#[^\s#]*$/, `#${projName} `));
-      quickInputRef.current?.focus();
-    },
-    [],
-  );
+  // Auto-expand when #project suggestions appear so dropdown has ample vertical room
+  useEffect(() => {
+    if (projectSuggestions.length > 0 && !panelExpandedRef.current) {
+      allowGrowOnNextLayoutRef.current = true;
+      expandPanel(false, true);
+    }
+  }, [projectSuggestions.length, expandPanel]);
+
+  // Resume hover collapse once transient locks release while cursor is outside
+  useEffect(() => {
+    if (
+      panelExpanded &&
+      !shellHoveredRef.current &&
+      !keyboardPinnedRef.current &&
+      !hasInteractionLock()
+    ) {
+      scheduleHoverCollapse();
+    }
+  }, [
+    panelExpanded,
+    editingId,
+    historyOpen,
+    quickText,
+    completingIds,
+    deletingIds,
+    undoingIds,
+    draggingId,
+    kbGrabbedId,
+    hasInteractionLock,
+    scheduleHoverCollapse,
+  ]);
+
+  const applyProjectSuggestion = useCallback((projName: string) => {
+    setQuickText((prev) => prev.replace(/#[^\s#]*$/, `#${projName} `));
+    quickInputRef.current?.focus();
+  }, []);
 
   const filterTabs = useMemo(() => {
     const counts: Record<string, number> = { __all__: snap.open.length, __none__: 0 };
@@ -235,19 +570,174 @@ export function PopoverView() {
     }
   }, [filter, snap.open]);
 
+  // Promote taskbar-clicked todo (`featuredTodoId`) to Card #1 while keeping relative order for the rest
   const visibleOpen = useMemo(() => {
-    return snap.open.filter((t) => {
+    const filtered = snap.open.filter((t) => {
       if (filter === '__all__') return true;
       if (filter === '__none__') return !t.project;
       return t.project === filter;
     });
-  }, [snap.open, filter]);
+    if (!featuredTodoId) return filtered;
+    const idx = filtered.findIndex((t) => t.id === featuredTodoId);
+    if (idx <= 0) return filtered;
+    return [filtered[idx], ...filtered.slice(0, idx), ...filtered.slice(idx + 1)];
+  }, [snap.open, filter, featuredTodoId]);
+
+  const visibleOpenRef = useRef(visibleOpen);
+  visibleOpenRef.current = visibleOpen;
+
+  const isStackable = visibleOpen.length > 1;
+  const isDeckStacked = isStackable && !panelExpanded;
+  const stackedDeckH = getUpwardStackDeckHeight(visibleOpen.length);
+  const hasExpandableContent = isStackable || (visibleOpen.length > 0 && snap.todayDone.length > 0);
+  const canReorder = visibleOpen.length > 1 && !isDeckStacked;
+
+  // Execute smooth FLIP animations after reorder or pin commits
+  useLayoutEffect(() => {
+    const prevRects = pendingFlipRectsRef.current;
+    if (!prevRects) return;
+    pendingFlipRectsRef.current = null;
+    const raisedId = settledCardIdRef.current;
+    settledCardIdRef.current = null;
+
+    const reduced =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const dur = reduced ? 210 : 300;
+
+    for (const [id, prevRect] of prevRects.entries()) {
+      const el = slotElsRef.current.get(id);
+      if (!el || typeof el.animate !== 'function') continue;
+      el.getAnimations().forEach((a) => a.finish());
+      const nextRect = el.getBoundingClientRect();
+      const dx = prevRect.left - nextRect.left;
+      const dy = prevRect.top - nextRect.top;
+      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
+
+      if (id === raisedId) {
+        el.classList.add('is-settling');
+      }
+      const anim = el.animate(
+        [
+          { translate: `${dx.toFixed(1)}px ${dy.toFixed(1)}px` },
+          { translate: '0px 0px' },
+        ],
+        {
+          duration: dur,
+          easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
+        },
+      );
+      if (id === raisedId) {
+        anim.finished
+          .catch(() => {})
+          .finally(() => {
+            if (dragSessionRef.current?.id !== id) {
+              el.classList.remove('is-settling');
+            }
+          });
+      }
+    }
+  }, [visibleOpen]);
+
+  // Deterministic, session-locked height calculation (ZERO ResizeObserver transition restarts & ZERO pointer drift!)
+  useLayoutEffect(() => {
+    const chromeH = 44 + 42 + (filterTabs.length > 0 ? 34 : 0) + 34 + 2;
+    const maxStageH = Math.max(92, MAX_POPOVER_SHELL_H - chromeH);
+    const inner = scrollInnerRef.current;
+
+    if (!panelExpanded) {
+      lockedExpandedHRef.current = null;
+      allowGrowOnNextLayoutRef.current = false;
+
+      if (visibleOpen.length > 0) {
+        const compactH = Math.min(stackedDeckH + DECK_SECTION_PAD_Y, maxStageH);
+        setStageHeightPx(compactH);
+        setScrollOverflowing(false);
+      } else {
+        const emptyNaturalH = Math.ceil(inner?.scrollHeight ?? 148);
+        const clampedEmptyH = Math.min(emptyNaturalH, maxStageH);
+        setStageHeightPx(clampedEmptyH);
+        setScrollOverflowing(emptyNaturalH > maxStageH + 1);
+      }
+      return;
+    }
+
+    const naturalH = Math.ceil(inner?.scrollHeight ?? 0);
+    let nextH: number;
+
+    if (lockedExpandedHRef.current === null) {
+      nextH = Math.min(naturalH, maxStageH);
+      if (historyOpen) {
+        nextH = Math.max(nextH, Math.min(MIN_HISTORY_STAGE_H, maxStageH));
+      }
+      if (projectSuggestions.length > 0) {
+        nextH = Math.max(nextH, Math.min(220, maxStageH));
+      }
+      lockedExpandedHRef.current = nextH;
+    } else {
+      nextH = Math.min(lockedExpandedHRef.current, maxStageH);
+
+      if (historyOpen && nextH < Math.min(MIN_HISTORY_STAGE_H, maxStageH)) {
+        nextH = Math.min(MIN_HISTORY_STAGE_H, maxStageH);
+      }
+      if (projectSuggestions.length > 0 && nextH < Math.min(220, maxStageH)) {
+        nextH = Math.min(220, maxStageH);
+      }
+      if (allowGrowOnNextLayoutRef.current || editingId !== null) {
+        const grown = Math.min(Math.max(nextH, naturalH), maxStageH);
+        nextH = grown;
+        allowGrowOnNextLayoutRef.current = false;
+      }
+
+      lockedExpandedHRef.current = nextH;
+    }
+
+    setStageHeightPx(nextH);
+    setScrollOverflowing(naturalH > nextH + 1);
+    popScrollCtrlRef.current?.sync();
+    requestAnimationFrame(() => {
+      popScrollCtrlRef.current?.sync();
+      if (historyOpenRef.current) {
+        historyScrollCtrlRef.current?.sync();
+      }
+    });
+  }, [
+    panelExpanded,
+    visibleOpen.length,
+    stackedDeckH,
+    snap.todayDone.length,
+    filterTabs.length,
+    editingId,
+    historyOpen,
+    projectSuggestions.length,
+    filter,
+  ]);
 
   useEffect(() => {
     if (selectedIdx >= visibleOpen.length) {
       setSelectedIdx(visibleOpen.length - 1);
     }
   }, [selectedIdx, visibleOpen.length]);
+
+  // Keep keyboard-selected card scrolled smoothly into view
+  useEffect(() => {
+    if (selectedIdx < 0 || !panelExpanded || historyOpen) return;
+    const todo = visibleOpen[selectedIdx];
+    if (!todo) return;
+    const scroller = scrollRef.current;
+    const el = document.querySelector<HTMLElement>(`.todo-item[data-id="${CSS.escape(todo.id)}"]`);
+    if (!scroller || !el) return;
+    const scRect = scroller.getBoundingClientRect();
+    const elRect = el.getBoundingClientRect();
+    if (elRect.top < scRect.top + 8) {
+      const nextTop = scroller.scrollTop - (scRect.top + 10 - elRect.top);
+      popScrollCtrlRef.current?.scrollToY(Math.max(0, nextTop), false);
+    } else if (elRect.bottom > scRect.bottom - 8) {
+      const nextTop = scroller.scrollTop + (elRect.bottom - (scRect.bottom - 10));
+      popScrollCtrlRef.current?.scrollToY(nextTop, false);
+    }
+  }, [selectedIdx, panelExpanded, historyOpen, visibleOpen]);
 
   useEffect(() => {
     if (!confirmClearHistory) return;
@@ -266,21 +756,443 @@ export function PopoverView() {
     );
   }, [snap.history, historyQuery]);
 
+  // Commit a reorder cleanly (optimistic update + cross-pin-boundary harmony + SQLite persistence)
+  const commitReorder = useCallback(
+    (fromIndex: number, toIndex: number, announce = true) => {
+      const list = visibleOpenRef.current;
+      if (
+        fromIndex === toIndex ||
+        fromIndex < 0 ||
+        toIndex < 0 ||
+        fromIndex >= list.length ||
+        toIndex >= list.length
+      ) {
+        return;
+      }
+
+      const nextVisible = [...list];
+      const [moved] = nextVisible.splice(fromIndex, 1);
+      nextVisible.splice(toIndex, 0, moved);
+
+      // Keep the card right where the user dropped it when crossing the pinned/unpinned boundary
+      const prevItem = toIndex > 0 ? nextVisible[toIndex - 1] : null;
+      const nextItem = toIndex < nextVisible.length - 1 ? nextVisible[toIndex + 1] : null;
+      let nextPinned = moved.pinned;
+      if (nextItem?.pinned) {
+        nextPinned = true;
+      } else if (prevItem && !prevItem.pinned) {
+        nextPinned = false;
+      }
+      const pinChanged = nextPinned !== moved.pinned;
+      if (pinChanged) {
+        nextVisible[toIndex] = { ...moved, pinned: nextPinned };
+      }
+
+      const orderedIds = nextVisible.map((t) => t.id);
+      const visibleIdSet = new Set(orderedIds);
+      const orderedQueue = [...nextVisible];
+
+      setFeaturedTodoId(null);
+      setSnap((prev) => {
+        let qIdx = 0;
+        const mergedOpen = prev.open.map((item) =>
+          visibleIdSet.has(item.id) ? orderedQueue[qIdx++] : item,
+        );
+        return { ...prev, open: mergedOpen };
+      });
+
+      if (announce) {
+        announceScreenReader(
+          `已将「${moved.title}」移至第 ${toIndex + 1} 位${pinChanged ? (nextPinned ? '并置顶' : '并取消置顶') : ''}`,
+          liveRegionRef.current,
+        );
+      }
+
+      api
+        .reorderTodos({
+          orderedIds,
+          pinnedId: pinChanged ? moved.id : null,
+          pinnedValue: pinChanged ? nextPinned : null,
+        })
+        .catch(() => {
+          refresh();
+        });
+    },
+    [refresh],
+  );
+
+  // =========================================================================
+  // Pointer Drag-to-Reorder Engine (Pointer Capture + Midpoints + Drop Marker + Auto-Scroll)
+  // =========================================================================
+  const clearDropMarker = useCallback(() => {
+    const deckEl = deckRef.current;
+    if (!deckEl) return;
+    delete deckEl.dataset.drop;
+    deckEl.style.removeProperty('--drop-x');
+    deckEl.style.removeProperty('--drop-y');
+    deckEl.style.removeProperty('--drop-w');
+  }, []);
+
+  const updateDragVisualsAndDropSpot = useCallback(
+    (session: PointerDragSession) => {
+      const scrollEl = scrollRef.current;
+      const deckEl = deckRef.current;
+      const dragSlotEl = slotElsRef.current.get(session.id);
+      if (!scrollEl || !deckEl || !dragSlotEl) return;
+
+      const dy =
+        session.lastClientY - session.startY + (scrollEl.scrollTop - session.startScrollTop);
+      dragSlotEl.style.setProperty('--drag-y', `${dy.toFixed(1)}px`);
+
+      const scRect = scrollEl.getBoundingClientRect();
+      const deckRect = deckEl.getBoundingClientRect();
+      const clampedY = clamp(session.lastClientY, scRect.top, scRect.bottom);
+      const pointerInDeck = clampedY - deckRect.top;
+
+      const list = visibleOpenRef.current;
+      let insertIndex = list.length;
+      for (let i = 0; i < list.length; i++) {
+        const slot = slotElsRef.current.get(list[i].id);
+        if (!slot) continue;
+        // Layout midpoints ignore in-flight translate animations for rock-solid drop targeting
+        const mid = slot.offsetTop + slot.offsetHeight / 2;
+        if (pointerInDeck < mid) {
+          insertIndex = i;
+          break;
+        }
+      }
+
+      // Skip no-op drops (dropping back into the item's own slot)
+      if (insertIndex === session.fromIndex || insertIndex === session.fromIndex + 1) {
+        session.dropIndex = session.fromIndex;
+        clearDropMarker();
+        return;
+      }
+
+      const targetIndex = insertIndex > session.fromIndex ? insertIndex - 1 : insertIndex;
+      session.dropIndex = targetIndex;
+
+      // Center drop marker cleanly in the 8px gap between stationary neighbor rects
+      let gapY = deckRect.top;
+      if (insertIndex === 0) {
+        const firstEl = slotElsRef.current.get(list[0].id);
+        gapY = firstEl ? firstEl.getBoundingClientRect().top - 4 : deckRect.top;
+      } else if (insertIndex >= list.length) {
+        const lastEl = slotElsRef.current.get(list[list.length - 1].id);
+        gapY = lastEl ? lastEl.getBoundingClientRect().bottom + 4 : deckRect.bottom;
+      } else {
+        const prevEl = slotElsRef.current.get(list[insertIndex - 1].id);
+        const nextEl = slotElsRef.current.get(list[insertIndex].id);
+        if (prevEl && nextEl) {
+          gapY = (prevEl.getBoundingClientRect().bottom + nextEl.getBoundingClientRect().top) / 2;
+        }
+      }
+
+      const safeGapY = clamp(gapY, scRect.top + 3, scRect.bottom - 3);
+      deckEl.dataset.drop = '1';
+      deckEl.style.setProperty('--drop-x', `${deckRect.left.toFixed(1)}px`);
+      deckEl.style.setProperty('--drop-y', `${safeGapY.toFixed(1)}px`);
+      deckEl.style.setProperty('--drop-w', `${deckRect.width.toFixed(1)}px`);
+    },
+    [clearDropMarker],
+  );
+
+  const finishPointerDrag = useCallback(
+    (commit: boolean) => {
+      const session = dragSessionRef.current;
+      if (!session) return;
+      dragSessionRef.current = null;
+
+      if (session.autoScrollRaf) {
+        window.cancelAnimationFrame(session.autoScrollRaf);
+      }
+
+      const dragSlotEl = slotElsRef.current.get(session.id);
+      const draggedRectBeforeClear =
+        session.active && dragSlotEl ? dragSlotEl.getBoundingClientRect() : null;
+
+      try {
+        if (session.handleEl.hasPointerCapture(session.pointerId)) {
+          session.handleEl.releasePointerCapture(session.pointerId);
+        }
+      } catch {
+        // ignore
+      }
+
+      document.documentElement.classList.remove('is-dragging-card');
+      clearDropMarker();
+
+      if (session.active) {
+        const shouldMove = commit && session.dropIndex !== session.fromIndex;
+        if (shouldMove) {
+          // Capture sibling rects + lifted card's current visual rect before clearing --drag-y
+          captureFlipRects(session.id);
+          if (dragSlotEl) {
+            dragSlotEl.style.removeProperty('--drag-y');
+          }
+          setDraggingId(null);
+          commitReorder(session.fromIndex, session.dropIndex, true);
+          requestAnimationFrame(() => {
+            const settled = slotElsRef.current.get(session.id);
+            settled?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+          });
+        } else {
+          // Return smoothly to original slot via FLIP (cancel or no-op drop)
+          if (dragSlotEl) {
+            dragSlotEl.style.removeProperty('--drag-y');
+          }
+          setDraggingId(null);
+          if (draggedRectBeforeClear && dragSlotEl && typeof dragSlotEl.animate === 'function') {
+            dragSlotEl.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+            const destRect = dragSlotEl.getBoundingClientRect();
+            const dy = draggedRectBeforeClear.top - destRect.top;
+            if (Math.abs(dy) > 1) {
+              dragSlotEl.classList.add('is-settling');
+              dragSlotEl
+                .animate(
+                  [{ translate: `0px ${dy.toFixed(1)}px` }, { translate: '0px 0px' }],
+                  { duration: 260, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' },
+                )
+                .finished.catch(() => {})
+                .finally(() => {
+                  if (dragSessionRef.current?.id !== session.id) {
+                    dragSlotEl.classList.remove('is-settling');
+                  }
+                });
+            }
+          }
+          if (!commit) {
+            announceScreenReader(`已取消调整「${session.title}」顺序`, liveRegionRef.current);
+          }
+        }
+      } else {
+        setDraggingId(null);
+      }
+    },
+    [captureFlipRects, clearDropMarker, commitReorder],
+  );
+
+  // Global document pointer listeners so pointer capture & fast drags outside popover stay 100% responsive
+  useEffect(() => {
+    const stepAutoScroll = (now: number) => {
+      const session = dragSessionRef.current;
+      if (!session || !session.active) return;
+      const scrollEl = scrollRef.current;
+      if (scrollEl) {
+        const dt = session.lastAutoScrollAt
+          ? clamp((now - session.lastAutoScrollAt) / 1000, 0.001, 0.032)
+          : 1 / 60;
+        session.lastAutoScrollAt = now;
+
+        const scRect = scrollEl.getBoundingClientRect();
+        const edgeZone = Math.min(44, scRect.height / 3);
+        const maxScroll = Math.max(0, scrollEl.scrollHeight - scrollEl.clientHeight);
+        let speed = 0;
+
+        if (session.lastClientY < scRect.top + edgeZone && scrollEl.scrollTop > 0) {
+          const depth = (scRect.top + edgeZone - session.lastClientY) / edgeZone;
+          speed = -clamp(depth * 320, 60, 520);
+        } else if (session.lastClientY > scRect.bottom - edgeZone && scrollEl.scrollTop < maxScroll) {
+          const depth = (session.lastClientY - (scRect.bottom - edgeZone)) / edgeZone;
+          speed = clamp(depth * 320, 60, 520);
+        }
+
+        if (speed !== 0) {
+          scrollEl.scrollTop = clamp(scrollEl.scrollTop + speed * dt, 0, maxScroll);
+          popScrollCtrlRef.current?.sync();
+          updateDragVisualsAndDropSpot(session);
+        }
+      }
+      session.autoScrollRaf = window.requestAnimationFrame(stepAutoScroll);
+    };
+
+    const onDocPointerMove = (e: PointerEvent) => {
+      const session = dragSessionRef.current;
+      if (!session || e.pointerId !== session.pointerId) return;
+      session.lastClientY = e.clientY;
+
+      if (!session.active) {
+        if (Math.abs(e.clientY - session.startY) < 3) return;
+        session.active = true;
+        setDraggingId(session.id);
+        document.documentElement.classList.add('is-dragging-card');
+        session.lastAutoScrollAt = 0;
+        session.autoScrollRaf = window.requestAnimationFrame(stepAutoScroll);
+      }
+
+      updateDragVisualsAndDropSpot(session);
+    };
+
+    const onDocPointerUp = (e: PointerEvent) => {
+      const session = dragSessionRef.current;
+      if (!session || e.pointerId !== session.pointerId) return;
+      finishPointerDrag(true);
+    };
+
+    const onDocPointerCancel = (e: PointerEvent) => {
+      const session = dragSessionRef.current;
+      if (!session || e.pointerId !== session.pointerId) return;
+      finishPointerDrag(false);
+    };
+
+    document.addEventListener('pointermove', onDocPointerMove);
+    document.addEventListener('pointerup', onDocPointerUp);
+    document.addEventListener('pointercancel', onDocPointerCancel);
+    return () => {
+      document.removeEventListener('pointermove', onDocPointerMove);
+      document.removeEventListener('pointerup', onDocPointerUp);
+      document.removeEventListener('pointercancel', onDocPointerCancel);
+    };
+  }, [finishPointerDrag, updateDragVisualsAndDropSpot]);
+
+  const handleDragHandlePointerDown = useCallback(
+    (e: React.PointerEvent<HTMLButtonElement>, todo: Todo, index: number) => {
+      if (e.button !== 0) return;
+      if (dragSessionRef.current) return;
+      if (isDeckStacked || editingIdRef.current !== null || visibleOpenRef.current.length <= 1) {
+        return;
+      }
+      if (
+        completingRef.current.has(todo.id) ||
+        deletingRef.current.has(todo.id) ||
+        undoingRef.current.has(todo.id)
+      ) {
+        return;
+      }
+
+      e.preventDefault();
+      e.stopPropagation();
+      setKbGrabbedId(null);
+      // Clear pre-warmed scroll transform layer before pointer drag so fixed drop indicator stays 1:1 aligned
+      popScrollCtrlRef.current?.releaseLayer();
+
+      const handleEl = e.currentTarget;
+      try {
+        handleEl.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore capture errors
+      }
+
+      const onLostCapture = () => {
+        handleEl.removeEventListener('lostpointercapture', onLostCapture);
+        if (dragSessionRef.current?.pointerId === e.pointerId) {
+          finishPointerDrag(true);
+        }
+      };
+      handleEl.addEventListener('lostpointercapture', onLostCapture);
+
+      dragSessionRef.current = {
+        pointerId: e.pointerId,
+        handleEl,
+        id: todo.id,
+        title: todo.title,
+        fromIndex: index,
+        dropIndex: index,
+        startY: e.clientY,
+        lastClientY: e.clientY,
+        startScrollTop: scrollRef.current?.scrollTop ?? 0,
+        active: false,
+        autoScrollRaf: 0,
+        lastAutoScrollAt: 0,
+      };
+    },
+    [isDeckStacked, finishPointerDrag],
+  );
+
+  // Keyboard Grab-Move-Drop on drag handle (Space/Enter grab/drop, ArrowUp/ArrowDown move, Esc cancel)
+  const handleDragHandleKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLButtonElement>, todo: Todo, index: number) => {
+      const handleEl = e.currentTarget;
+
+      if (e.key === ' ' || e.key === 'Enter') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (kbGrabbedIdRef.current === todo.id) {
+          setKbGrabbedId(null);
+          kbGrabOriginOrderRef.current = null;
+          kbGrabMovedRef.current = false;
+          announceScreenReader(`已放下「${todo.title}」在第 ${index + 1} 位`, liveRegionRef.current);
+        } else {
+          kbGrabOriginOrderRef.current = [...snapRef.current.open];
+          kbGrabMovedRef.current = false;
+          setKbGrabbedId(todo.id);
+          announceScreenReader(
+            `已抓取「${todo.title}」，按上下方向键调整顺序，按空格放下，按 Esc 取消`,
+            liveRegionRef.current,
+          );
+        }
+        return;
+      }
+
+      if (kbGrabbedIdRef.current !== todo.id) return;
+
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        const origin = kbGrabOriginOrderRef.current;
+        const didMove = kbGrabMovedRef.current;
+        setKbGrabbedId(null);
+        kbGrabOriginOrderRef.current = null;
+        kbGrabMovedRef.current = false;
+        if (didMove && origin) {
+          captureFlipRects(todo.id);
+          setSnap((prev) => ({ ...prev, open: origin }));
+          api
+            .reorderTodos({ orderedIds: origin.map((t) => t.id) })
+            .catch(() => refresh());
+        }
+        announceScreenReader(`已取消调整「${todo.title}」顺序`, liveRegionRef.current);
+        return;
+      }
+
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        e.stopPropagation();
+        const delta = e.key === 'ArrowUp' ? -1 : 1;
+        const nextIdx = index + delta;
+        if (nextIdx < 0 || nextIdx >= visibleOpenRef.current.length) return;
+        kbGrabMovedRef.current = true;
+        ignoringKbBlurRef.current = true;
+        captureFlipRects(todo.id);
+        commitReorder(index, nextIdx, true);
+        requestAnimationFrame(() => {
+          const slot = slotElsRef.current.get(todo.id);
+          slot?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+          handleEl.focus({ preventScroll: true });
+          ignoringKbBlurRef.current = false;
+        });
+      }
+    },
+    [captureFlipRects, commitReorder, refresh],
+  );
+
+  const handleDragHandleBlur = useCallback((_e: React.FocusEvent<HTMLButtonElement>, id: string) => {
+    if (ignoringKbBlurRef.current) return;
+    if (kbGrabbedIdRef.current === id) {
+      setKbGrabbedId(null);
+      kbGrabOriginOrderRef.current = null;
+      kbGrabMovedRef.current = false;
+    }
+  }, []);
+
+  // =========================================================================
+  // Todo CRUD, Pinning, Complete / Delete / Undo Choreographies
+  // =========================================================================
   const saveEdit = useCallback(async () => {
     if (!editingId) return;
     const id = editingId;
     const title = editTitle.trim();
+    setEditingId(null);
     if (title) {
       await api
         .updateTodo({
           id,
           title,
-          project: editProject.trim() || null,
-          note: editNote.trim() || null,
+          project: editProject.trim(),
+          note: editNote.trim(),
         })
         .catch(() => {});
     }
-    setEditingId(null);
   }, [editingId, editTitle, editNote, editProject]);
 
   const cancelEdit = useCallback(() => {
@@ -289,6 +1201,7 @@ export function PopoverView() {
 
   const startEdit = useCallback(
     async (todo: Todo) => {
+      if (completingRef.current.has(todo.id) || deletingRef.current.has(todo.id)) return;
       if (editingId === todo.id) {
         await saveEdit();
         return;
@@ -296,46 +1209,171 @@ export function PopoverView() {
       if (editingId) {
         await saveEdit();
       }
+      if (!panelExpandedRef.current) {
+        expandPanel(false, true);
+      }
       setEditingId(todo.id);
       setEditTitle(todo.title);
       setEditNote(todo.note || '');
       setEditProject(todo.project || '');
       requestAnimationFrame(() => editTitleRef.current?.focus());
     },
-    [editingId, saveEdit],
+    [editingId, saveEdit, expandPanel],
   );
 
+  // Pin / Unpin with immediate featured-slot release, optimistic FLIP glide & scroll-to-top
+  const handleTogglePin = useCallback(
+    (todo: Todo) => {
+      if (
+        completingRef.current.has(todo.id) ||
+        deletingRef.current.has(todo.id) ||
+        undoingRef.current.has(todo.id)
+      ) {
+        return;
+      }
+      const nextPinned = !todo.pinned;
+      captureFlipRects(todo.id);
+      setFeaturedTodoId(null);
+      setSnap((prev) => {
+        const updated = { ...todo, pinned: nextPinned };
+        const rest = prev.open.filter((t) => t.id !== todo.id);
+        let nextOpen: Todo[];
+        if (nextPinned) {
+          nextOpen = [updated, ...rest];
+        } else {
+          const firstUnpinnedIdx = rest.findIndex((t) => !t.pinned);
+          if (firstUnpinnedIdx === -1) {
+            nextOpen = [...rest, updated];
+          } else {
+            nextOpen = [
+              ...rest.slice(0, firstUnpinnedIdx),
+              updated,
+              ...rest.slice(firstUnpinnedIdx),
+            ];
+          }
+        }
+        return { ...prev, open: nextOpen };
+      });
+      if (nextPinned) {
+        popScrollCtrlRef.current?.resetToTop(false);
+      }
+      api
+        .updateTodo({ id: todo.id, pinned: nextPinned })
+        .catch(() => {
+          refresh();
+        });
+    },
+    [captureFlipRects, refresh],
+  );
+
+  // Trigger non-blocking 3-act completion animation; commit to backend when dissolve wave finishes
   const handleCompleteTodo = useCallback(
     (todo: Todo) => {
+      if (completingRef.current.has(todo.id) || deletingRef.current.has(todo.id)) return;
       if (activeFocusKey === `open:${todo.id}`) setActiveFocusKey(null);
       if (editingId === todo.id) setEditingId(null);
-      api
-        .completeTodo(todo.id, '手动划掉')
-        .then(() => showUndoBar({ kind: 'complete', id: todo.id, title: todo.title }))
-        .catch(() => {});
+      completingRef.current.add(todo.id);
+      setCompletingIds(new Set(completingRef.current));
     },
-    [activeFocusKey, editingId, showUndoBar],
+    [activeFocusKey, editingId],
   );
 
+  const handleCompleteAnimDone = useCallback(
+    (todo: Todo) => {
+      captureFlipRects(null);
+      api
+        .completeTodo(todo.id, '手动划掉')
+        .then(() => {
+          showUndoBar({ kind: 'complete', id: todo.id, title: todo.title });
+          return refresh();
+        })
+        .catch(() => {})
+        .finally(() => {
+          completingRef.current.delete(todo.id);
+          setCompletingIds(new Set(completingRef.current));
+        });
+    },
+    [captureFlipRects, refresh, showUndoBar],
+  );
+
+  // Trigger non-blocking crimson delete animation; commit to backend when crimson wave finishes
   const handleDeleteTodo = useCallback(
     (todo: Todo) => {
+      if (completingRef.current.has(todo.id) || deletingRef.current.has(todo.id)) return;
       if (activeFocusKey === `open:${todo.id}`) setActiveFocusKey(null);
       if (editingId === todo.id) setEditingId(null);
+      deletingRef.current.add(todo.id);
+      setDeletingIds(new Set(deletingRef.current));
+    },
+    [activeFocusKey, editingId],
+  );
+
+  const handleDeleteAnimDone = useCallback(
+    (todo: Todo) => {
+      captureFlipRects(null);
       api
         .deleteTodo(todo.id)
-        .then(() =>
+        .then(() => {
           showUndoBar({
             kind: 'delete',
             title: todo.title,
             project: todo.project,
             note: todo.note,
             pinned: todo.pinned,
-          }),
-        )
-        .catch(() => {});
+          });
+          return refresh();
+        })
+        .catch(() => {})
+        .finally(() => {
+          deletingRef.current.delete(todo.id);
+          setDeletingIds(new Set(deletingRef.current));
+        });
     },
-    [activeFocusKey, editingId, showUndoBar],
+    [captureFlipRects, refresh, showUndoBar],
   );
+
+  const handleReopenWithUndoFx = useCallback(
+    (id: string, fromHistory = false) => {
+      if (fromHistory) {
+        setHistoryOpen(false);
+        setConfirmClearHistory(false);
+      }
+      setUndoingIds((prev) => {
+        const next = new Set(prev);
+        next.add(id);
+        return next;
+      });
+      api
+        .reopenTodo(id)
+        .then(async () => {
+          const nextSnap = await api.getSnapshot().catch(() => null);
+          if (nextSnap) {
+            setSnap(nextSnap);
+            const pos = nextSnap.open.findIndex((t) => t.id === id);
+            if (pos > 0 && !panelExpandedRef.current) {
+              expandPanel(false, true);
+            }
+          }
+        })
+        .catch(() => {
+          setUndoingIds((prev) => {
+            const next = new Set(prev);
+            next.delete(id);
+            return next;
+          });
+        });
+    },
+    [expandPanel],
+  );
+
+  const handleUndoAnimDone = useCallback((id: string) => {
+    setUndoingIds((prev) => {
+      if (!prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+  }, []);
 
   const executeUndo = useCallback(() => {
     if (!undoBar) return;
@@ -343,8 +1381,9 @@ export function PopoverView() {
     setUndoBar(null);
     if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
     if (action.kind === 'complete') {
-      api.reopenTodo(action.id).catch(() => {});
+      handleReopenWithUndoFx(action.id, false);
     } else {
+      allowGrowOnNextLayoutRef.current = true;
       api
         .addTodo({
           title: action.title,
@@ -352,13 +1391,26 @@ export function PopoverView() {
           note: action.note,
           pinned: action.pinned,
         })
+        .then((restored) => {
+          setUndoingIds((prev) => {
+            const next = new Set(prev);
+            next.add(restored.id);
+            return next;
+          });
+        })
         .catch(() => {});
     }
-  }, [undoBar]);
+  }, [undoBar, handleReopenWithUndoFx]);
 
-  // Linear-style keyboard navigation + Esc cascade + Ctrl+Z undo
+  // Linear-style keyboard navigation + Esc cascade + Ctrl+Z undo + Escape drag cancel
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && dragSessionRef.current) {
+        e.preventDefault();
+        finishPointerDrag(false);
+        return;
+      }
+
       const target = e.target as HTMLElement | null;
       const inField = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
 
@@ -366,12 +1418,17 @@ export function PopoverView() {
         e.preventDefault();
         if (editingId) {
           cancelEdit();
+        } else if (historyOpen) {
+          setHistoryOpen(false);
+          setConfirmClearHistory(false);
         } else if (projectSuggestions.length > 0 && target === quickInputRef.current) {
           setQuickText((prev) => prev.replace(/(?:^|\s)#[^\s#]*$/, ''));
         } else if (selectedIdx >= 0) {
           setSelectedIdx(-1);
         } else if (filter !== '__all__') {
           setFilter('__all__');
+        } else if (keyboardPinnedRef.current && !shellHoveredRef.current && panelExpandedRef.current) {
+          collapsePanel(false);
         } else {
           api.hidePopover();
         }
@@ -387,18 +1444,38 @@ export function PopoverView() {
         const latest = snapRef.current.todayDone[0];
         if (latest) {
           e.preventDefault();
-          api.reopenTodo(latest.id).catch(() => {});
+          handleReopenWithUndoFx(latest.id, false);
         }
         return;
       }
 
-      if (editingId) return;
+      if (editingId || historyOpen || kbGrabbedIdRef.current) return;
 
-      // ArrowDown from empty quick-add smoothly enters list navigation
+      // Alt+ArrowUp / Alt+ArrowDown quick reorder on selected row
+      if (
+        e.altKey &&
+        (e.key === 'ArrowUp' || e.key === 'ArrowDown') &&
+        !inField &&
+        selectedIdx >= 0 &&
+        visibleOpen.length > 1
+      ) {
+        e.preventDefault();
+        const delta = e.key === 'ArrowUp' ? -1 : 1;
+        const nextIdx = selectedIdx + delta;
+        if (nextIdx >= 0 && nextIdx < visibleOpen.length) {
+          captureFlipRects(visibleOpen[selectedIdx].id);
+          commitReorder(selectedIdx, nextIdx, true);
+          setSelectedIdx(nextIdx);
+        }
+        return;
+      }
+
+      // ArrowDown from empty quick-add smoothly enters list navigation & expands stack
       if (e.key === 'ArrowDown' && visibleOpen.length > 0) {
         if (!inField || (target === quickInputRef.current && quickText.length === 0)) {
           e.preventDefault();
           if (target === quickInputRef.current) quickInputRef.current?.blur();
+          expandPanel(true, true);
           setSelectedIdx((i) => (i < visibleOpen.length - 1 ? i + 1 : 0));
         }
         return;
@@ -426,12 +1503,14 @@ export function PopoverView() {
 
       if (e.key.toLowerCase() === 'j' && visibleOpen.length > 0) {
         e.preventDefault();
+        expandPanel(true, true);
         setSelectedIdx((i) => (i < visibleOpen.length - 1 ? i + 1 : 0));
         return;
       }
 
       if (e.key.toLowerCase() === 'k' && visibleOpen.length > 0) {
         e.preventDefault();
+        expandPanel(true, true);
         setSelectedIdx((i) => (i > 0 ? i - 1 : visibleOpen.length - 1));
         return;
       }
@@ -447,7 +1526,7 @@ export function PopoverView() {
         startEdit(selectedTodo);
       } else if (e.key.toLowerCase() === 'p') {
         e.preventDefault();
-        api.updateTodo({ id: selectedTodo.id, pinned: !selectedTodo.pinned }).catch(() => {});
+        handleTogglePin(selectedTodo);
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
         e.preventDefault();
         handleDeleteTodo(selectedTodo);
@@ -458,6 +1537,7 @@ export function PopoverView() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     editingId,
+    historyOpen,
     filter,
     cancelEdit,
     selectedIdx,
@@ -466,9 +1546,16 @@ export function PopoverView() {
     projectSuggestions.length,
     undoBar,
     executeUndo,
+    handleReopenWithUndoFx,
     handleCompleteTodo,
     handleDeleteTodo,
+    handleTogglePin,
     startEdit,
+    expandPanel,
+    collapsePanel,
+    finishPointerDrag,
+    captureFlipRects,
+    commitReorder,
   ]);
 
   const submitQuickAdd = useCallback(async () => {
@@ -484,6 +1571,8 @@ export function PopoverView() {
     }
     if (!title) return;
     setQuickText('');
+    setFeaturedTodoId(null);
+    allowGrowOnNextLayoutRef.current = true;
     await api.addTodo({ title, project }).catch(() => {});
     quickInputRef.current?.focus();
   }, [quickText, filter]);
@@ -497,6 +1586,7 @@ export function PopoverView() {
     const next = filter === nextKey && nextKey !== '__all__' ? '__all__' : nextKey;
     setFilter(next);
     setSelectedIdx(-1);
+    popScrollCtrlRef.current?.resetToTop(true);
     if (activeFocusKey && activeFocusKey.startsWith('open:')) {
       const fid = activeFocusKey.slice(5);
       const target = snap.open.find((t) => t.id === fid);
@@ -519,535 +1609,668 @@ export function PopoverView() {
     await api.updateSettings(next).catch(() => {});
   };
 
-  const toggleHistoryDrawer = () => {
+  const toggleHistorySheet = () => {
     setConfirmClearHistory(false);
     if (!historyOpen) {
-      setHistoryHidden(false);
-      requestAnimationFrame(() => setHistoryOpen(true));
+      if (!panelExpandedRef.current) {
+        expandPanel(false, true);
+      }
+      setHistoryOpen(true);
+      historyScrollCtrlRef.current?.resetToTop(true);
+      window.setTimeout(() => {
+        historyScrollCtrlRef.current?.sync();
+        historySearchRef.current?.focus();
+      }, 240);
     } else {
       setHistoryOpen(false);
-      const body = historyBodyRef.current;
-      if (body && typeof body.getAnimations === 'function') {
-        const transitions = body
-          .getAnimations()
-          .filter((a) => a instanceof CSSTransition);
-        Promise.allSettled(transitions.map((t) => t.finished)).then(() => {
-          setHistoryHidden(true);
-        });
-      } else {
-        setHistoryHidden(true);
-      }
     }
+  };
+
+  // Close button (×) acts as a first-expand dead-zone when approaching from outside in compact mode,
+  // including the outer top/right header rim leading directly onto ×. Once expanded, hovering × never collapses.
+  const isInCloseDeadZone = useCallback((e: React.PointerEvent<HTMLElement>): boolean => {
+    const closeBtn = closeBtnRef.current;
+    if (!closeBtn) return false;
+    if (e.target instanceof Node && closeBtn.contains(e.target)) {
+      return true;
+    }
+    const rect = closeBtn.getBoundingClientRect();
+    return e.clientX >= rect.left - 3 && e.clientY <= rect.bottom + 5;
+  }, []);
+
+  const cancelPendingHoverIntent = useCallback(() => {
+    if (intentTimerRef.current) {
+      window.clearTimeout(intentTimerRef.current);
+      intentTimerRef.current = null;
+    }
+    setDeckPeeking(false);
+  }, []);
+
+  // Poised hover-intent flow: instant tactile stack lift (0ms) -> graceful bloom (95ms)
+  const beginHoverIntent = useCallback(() => {
+    if (leaveTimerRef.current) {
+      window.clearTimeout(leaveTimerRef.current);
+      leaveTimerRef.current = null;
+    }
+    if (panelExpandedRef.current || closeDeadZoneActiveRef.current) return;
+
+    if (hasExpandableContent) {
+      setDeckPeeking(true);
+    }
+    if (intentTimerRef.current) return;
+    intentTimerRef.current = window.setTimeout(() => {
+      intentTimerRef.current = null;
+      if (shellHoveredRef.current && !closeDeadZoneActiveRef.current) {
+        expandPanel(false, hasExpandableContent);
+      } else {
+        setDeckPeeking(false);
+      }
+    }, HOVER_INTENT_MS);
+  }, [expandPanel, hasExpandableContent]);
+
+  const handleShellPointerEnter = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (leaveTimerRef.current) {
+      window.clearTimeout(leaveTimerRef.current);
+      leaveTimerRef.current = null;
+    }
+    shellHoveredRef.current = true;
+    if (panelExpandedRef.current) {
+      closeDeadZoneActiveRef.current = false;
+      return;
+    }
+    if (isInCloseDeadZone(e)) {
+      closeDeadZoneActiveRef.current = true;
+      cancelPendingHoverIntent();
+      return;
+    }
+    closeDeadZoneActiveRef.current = false;
+    const justOpened = performance.now() - openedAtRef.current < 120;
+    const stationary = e.movementX === 0 && e.movementY === 0;
+    if (justOpened && stationary) {
+      return;
+    }
+    beginHoverIntent();
+  };
+
+  const handleShellPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (leaveTimerRef.current) {
+      window.clearTimeout(leaveTimerRef.current);
+      leaveTimerRef.current = null;
+    }
+    shellHoveredRef.current = true;
+    if (panelExpandedRef.current) {
+      closeDeadZoneActiveRef.current = false;
+      return;
+    }
+    if (isInCloseDeadZone(e)) {
+      closeDeadZoneActiveRef.current = true;
+      cancelPendingHoverIntent();
+      return;
+    }
+    closeDeadZoneActiveRef.current = false;
+    if (
+      performance.now() - openedAtRef.current >= 70 ||
+      Math.abs(e.movementX) > 0 ||
+      Math.abs(e.movementY) > 0
+    ) {
+      beginHoverIntent();
+    }
+  };
+
+  const handleShellPointerLeave = () => {
+    shellHoveredRef.current = false;
+    closeDeadZoneActiveRef.current = false;
+    cancelPendingHoverIntent();
+    if (keyboardPinnedRef.current || hasInteractionLock()) return;
+    scheduleHoverCollapse();
   };
 
   const activeScopeProject = filter !== '__all__' && filter !== '__none__' ? filter : null;
   const hasQuickInput = quickText.trim().length > 0;
+  const showTodayDone =
+    snap.todayDone.length > 0 && (panelExpanded || visibleOpen.length === 0);
+  const utilityToolsVisible = panelExpanded && !deckTransitioning;
+  const enableScrollHints =
+    scrollOverflowing && !deckTransitioning && !historyOpen && draggingId === null;
 
   return (
-    <div className="popover-shell" role="dialog" aria-label="EasyTodo 托盘面板">
-      <header className="pop-header">
-        <div className="pop-brand">
-          <span className="pop-icon-slot">
-            <BrandMark size={18} />
-          </span>
-          <span className="pop-title">EasyTodo</span>
-          {snap.open.length > 0 && <span className="pop-count">{snap.open.length}</span>}
-        </div>
-        <div className="pop-tools">
-          <button
-            className={`icon-btn ${settings?.muted ? 'is-active' : ''}`}
-            type="button"
-            onClick={handleToggleMute}
-            aria-pressed={settings?.muted ?? false}
-            title={settings?.muted ? '通知已静音（点击恢复）' : '静音后台通知'}
-            aria-label={settings?.muted ? '恢复后台通知' : '静音后台通知'}
-          >
-            {settings?.muted ? <IconBellOff size={14} /> : <IconBell size={14} />}
-          </button>
-          <button
-            className="icon-btn"
-            type="button"
-            onClick={() => api.openWizard()}
-            title="设置与 AI 工具接入"
-            aria-label="设置与 AI 工具接入"
-          >
-            <IconSettings size={14} />
-          </button>
-          <button
-            className="icon-btn"
-            type="button"
-            onClick={() => api.hidePopover()}
-            title="收起 (Esc)"
-            aria-label="收起面板"
-          >
-            <IconClose size={13} />
-          </button>
-        </div>
-      </header>
+    <div
+      className="popover-host"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) {
+          api.hidePopover();
+        }
+      }}
+    >
+      <div
+        className={`popover-shell ${panelExpanded ? 'is-expanded' : 'is-compact'} ${
+          deckPeeking ? 'is-peeking' : ''
+        } ${deckTransitioning ? 'is-transitioning' : ''} ${
+          draggingId ? 'is-reordering' : ''
+        }`}
+        role="dialog"
+        aria-label="EasyTodo 托盘面板"
+        onPointerEnter={handleShellPointerEnter}
+        onPointerMove={handleShellPointerMove}
+        onPointerLeave={handleShellPointerLeave}
+      >
+        <div className="sr-only" ref={liveRegionRef} aria-live="polite" />
 
-      <div className="quick-add-wrap">
-        <form className="quick-add" onSubmit={handleQuickAddForm}>
-          <label htmlFor="quick-add-field" className="sr-only">
-            新建待办
-          </label>
-          <span className="pop-icon-slot quick-add-icon">
-            <IconPlus size={14} />
-          </span>
-          <input
-            id="quick-add-field"
-            ref={quickInputRef}
-            className="quick-add-input"
-            type="text"
-            value={quickText}
-            onChange={(e) => setQuickText(e.target.value)}
-            onKeyDown={(e) => {
-              if (projectSuggestions.length > 0) {
-                if (e.key === 'ArrowDown') {
-                  e.preventDefault();
-                  setSuggestIdx((i) => (i + 1) % projectSuggestions.length);
-                  return;
-                }
-                if (e.key === 'ArrowUp') {
-                  e.preventDefault();
-                  setSuggestIdx((i) => (i - 1 + projectSuggestions.length) % projectSuggestions.length);
-                  return;
-                }
-                if (e.key === 'Tab' || (e.key === 'Enter' && !isImeComposing(e))) {
-                  e.preventDefault();
-                  const chosen = projectSuggestions[suggestIdx] ?? projectSuggestions[0];
-                  if (chosen) applyProjectSuggestion(chosen.name);
-                  return;
-                }
-              }
-              if (e.key === 'Enter') {
-                if (isImeComposing(e)) return;
-                e.preventDefault();
-                submitQuickAdd();
-              }
-            }}
-            placeholder="新建待办… 输入 # 自动匹配项目"
-            autoComplete="off"
-          />
-          {activeScopeProject && <span className="quick-add-scope">#{activeScopeProject}</span>}
-          <button
-            className={`quick-add-submit ${hasQuickInput ? 'is-ready' : ''}`}
-            type="submit"
-            disabled={!hasQuickInput}
-            title="回车添加 (Enter)"
-            aria-label="添加待办"
-          >
-            <IconReturn size={11} />
-          </button>
-        </form>
-
-        {projectSuggestions.length > 0 && (
-          <div className="quick-suggest" role="listbox" aria-label="匹配已有项目">
-            <div className="quick-suggest-head">选择已有项目（Tab / Enter）</div>
-            {projectSuggestions.map((p, i) => (
-              <button
-                key={p.name}
-                type="button"
-                role="option"
-                aria-selected={i === suggestIdx}
-                className={`quick-suggest-item ${i === suggestIdx ? 'active' : ''}`}
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  applyProjectSuggestion(p.name);
-                }}
-              >
-                <span>
-                  <span className="hash">#</span>
-                  {p.name}
-                </span>
-                {p.openCount > 0 && <span className="cnt">{p.openCount}</span>}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {filterTabs.length > 0 && (
-        <div className="filter-bar" role="tablist" aria-label="项目筛选">
-          {filterTabs.map((t) => (
-            <button
-              key={t.key}
-              type="button"
-              role="tab"
-              aria-selected={filter === t.key}
-              className={`filter-tab ${filter === t.key ? 'active' : ''}`}
-              onClick={() => handleFilterSelect(t.key)}
-            >
-              <span>{t.label}</span>
-              <span className="cnt">{t.cnt}</span>
-            </button>
-          ))}
-        </div>
-      )}
-
-      <div className="pop-scroll linear-scroll" ref={scrollRef}>
-        {visibleOpen.length === 0 ? (
-          filter !== '__all__' ? (
-            <div className="empty-hero">
-              <div className="empty-hero-title">当前分类下暂无未完成待办</div>
-              <button
-                className="btn btn-sm"
-                type="button"
-                style={{ marginTop: 4 }}
-                onClick={() => setFilter('__all__')}
-              >
-                查看全部待办
-              </button>
-            </div>
-          ) : snap.todayDone.length > 0 ? (
-            <div className="empty-hero">
-              <span className="empty-hero-icon">
-                <IconCheck size={14} />
-              </span>
-              <div className="empty-hero-title">待办已全部清空</div>
-              <div className="empty-hero-sub">
-                今日已完成 {snap.todayDone.length} 项 · 快捷键 {settings?.hotkey || 'Alt+Shift+T'} 随时呼出
-              </div>
-            </div>
-          ) : (
-            <div className="empty-hero">
-              <div className="empty-hero-title">随时记录下一件事</div>
-              <div className="empty-hero-sub">
-                上方输入后按回车即建，支持 #项目名 归类
-                <br />
-                也可以直接在 AI 对话中口头记待办或甩聊天截图
-              </div>
-            </div>
-          )
-        ) : (
-          <div>
-            {visibleOpen.map((t, idx) => {
-              const isEditing = editingId === t.id;
-              const isFocused = activeFocusKey === `open:${t.id}`;
-              const isSelected = selectedIdx === idx;
-              const isUnread = t.unreadEvent !== 'none';
-              return (
-                <div
-                  key={t.id}
-                  data-id={t.id}
-                  tabIndex={-1}
-                  className={`todo-item ${isEditing ? 'is-editing' : ''} ${
-                    isFocused ? 'is-focused' : ''
-                  } ${isSelected ? 'is-selected' : ''} ${isUnread ? 'is-unread' : ''}`}
-                >
-                  <div className="todo-row">
-                    <label className="cb-slot" aria-label={`完成：${t.title}`}>
-                      <input
-                        className="cb-input"
-                        type="checkbox"
-                        checked={false}
-                        onChange={() => handleCompleteTodo(t)}
-                      />
-                    </label>
-                    <div className="todo-main" onClick={() => startEdit(t)}>
-                      <span className="todo-title">{t.title}</span>
-                      {t.note && (
-                        <span className="todo-note-ico" title={t.note}>
-                          <IconNote size={12} />
-                        </span>
-                      )}
-                    </div>
-                    <div className="todo-right">
-                      <div className="todo-passive-meta">
-                        {filter === '__all__' && t.project && (
-                          <span className="proj-chip">{t.project}</span>
-                        )}
-                        {t.pinned && (
-                          <span className="pin-static" title="已置顶">
-                            <IconPin size={12} filled />
-                          </span>
-                        )}
-                      </div>
-                      <div className="todo-hover-actions">
-                        <button
-                          className={`icon-btn ${t.pinned ? 'is-active' : ''}`}
-                          type="button"
-                          title={t.pinned ? '取消置顶 (P)' : '置顶 (P)'}
-                          aria-label={t.pinned ? '取消置顶' : '置顶'}
-                          onClick={() =>
-                            api.updateTodo({ id: t.id, pinned: !t.pinned }).catch(() => {})
-                          }
-                        >
-                          <IconPin size={13} filled={t.pinned} />
-                        </button>
-                        <button
-                          className="icon-btn danger"
-                          type="button"
-                          title="删除"
-                          aria-label="删除"
-                          onClick={() => handleDeleteTodo(t)}
-                        >
-                          <IconTrash size={13} />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="inline-editor" hidden={!isEditing}>
-                    <div
-                      className="inline-editor-inner"
-                      onKeyDown={(e) => {
-                        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-                          e.preventDefault();
-                          saveEdit();
-                        }
-                      }}
-                    >
-                      <div className="inline-card">
-                        <input
-                          ref={isEditing ? editTitleRef : undefined}
-                          className="inline-input"
-                          value={editTitle}
-                          onChange={(e) => setEditTitle(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' && !isImeComposing(e)) {
-                              e.preventDefault();
-                              saveEdit();
-                            }
-                          }}
-                          placeholder="待办标题"
-                          aria-label="编辑标题"
-                        />
-                        <textarea
-                          className="inline-textarea"
-                          value={editNote}
-                          onChange={(e) => setEditNote(e.target.value)}
-                          placeholder="补充备注…"
-                          aria-label="编辑备注"
-                        />
-                        {knownProjects.length > 0 && (
-                          <div className="inline-proj-chips">
-                            {knownProjects.slice(0, 5).map((p) => (
-                              <button
-                                key={p.name}
-                                type="button"
-                                className={`proj-pick-chip ${editProject === p.name ? 'active' : ''}`}
-                                onClick={() =>
-                                  setEditProject((cur) => (cur === p.name ? '' : p.name))
-                                }
-                              >
-                                #{p.name}
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                        <div className="inline-foot">
-                          <label className="inline-proj-wrap">
-                            <span>#</span>
-                            <input
-                              className="inline-proj-input"
-                              value={editProject}
-                              onChange={(e) => setEditProject(e.target.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter' && !isImeComposing(e)) {
-                                  e.preventDefault();
-                                  saveEdit();
-                                }
-                              }}
-                              placeholder="项目归类"
-                              aria-label="项目标签"
-                            />
-                          </label>
-                          <div className="inline-foot-actions">
-                            <button
-                              className="btn btn-ghost btn-sm"
-                              type="button"
-                              onClick={cancelEdit}
-                            >
-                              取消
-                            </button>
-                            <button
-                              className="btn btn-brand btn-sm"
-                              type="button"
-                              onClick={saveEdit}
-                            >
-                              保存
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        {snap.todayDone.length > 0 && (
-          <div>
-            <div className="section-head">
-              <span>今日完成 · {snap.todayDone.length}</span>
-            </div>
-            {snap.todayDone.map((d) => {
-              const isFocused = activeFocusKey === `done:${d.id}`;
-              const isAi = d.completedBy === 'ai';
-              const cleanReason = (d.completedReason || '').trim();
-              const showReasonLine = isAi || !DEFAULT_MANUAL_REASONS.has(cleanReason);
-              return (
-                <div
-                  key={d.id}
-                  data-done-id={d.id}
-                  tabIndex={-1}
-                  className={`done-item ${isFocused ? 'is-focused' : ''}`}
-                >
-                  <span className={`done-icon-slot ${isAi ? 'is-ai' : ''}`}>
-                    {isAi ? <IconAiCheck size={14} /> : <IconCheck size={13} />}
-                  </span>
-                  <div className="done-body">
-                    <div className="done-title">{d.title}</div>
-                    {showReasonLine && (
-                      <div className="done-reason" title={cleanReason}>
-                        {isAi && <span className="ai-tag">AI</span>}
-                        {isAi && cleanReason ? ' · ' : ''}
-                        {cleanReason || 'AI 已自动完成'}
-                      </div>
-                    )}
-                  </div>
-                  <div className="done-right">
-                    <span className="done-time">{formatLocalTime(d.completedAt)}</span>
-                    <button
-                      className="btn btn-ghost btn-sm done-undo"
-                      type="button"
-                      title="恢复为未完成 (Ctrl+Z)"
-                      onClick={() => {
-                        if (isFocused) setActiveFocusKey(null);
-                        api.reopenTodo(d.id).catch(() => {});
-                      }}
-                    >
-                      <IconUndo size={12} />
-                      撤销
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      {undoBar && (
-        <div className="pop-undo-bar" role="status" aria-live="polite">
-          <span className="pop-undo-text">
-            {undoBar.kind === 'delete' ? '已删除 ' : '已完成 '}
-            <strong>{undoBar.title}</strong>
-          </span>
-          <button
-            className="btn btn-sm"
-            type="button"
-            onClick={executeUndo}
-          >
-            <IconUndo size={11} />
-            撤销
-          </button>
-        </div>
-      )}
-
-      <footer className="pop-footer">
-        <div className="history-bar">
-          <button
-            className="history-trigger"
-            type="button"
-            aria-expanded={historyOpen}
-            aria-controls="historyBody"
-            onClick={toggleHistoryDrawer}
-          >
+        <header className="pop-header">
+          <div className="pop-brand">
             <span className="pop-icon-slot">
-              <IconChevronRight size={12} className="chev-ico" />
+              <BrandMark size={18} />
             </span>
-            <span>历史记录</span>
-            {snap.history.length > 0 && (
-              <span className="history-count">{snap.history.length}</span>
-            )}
-          </button>
-          <span
-            className="mcp-indicator"
-            title="MCP 本地同步就绪 · 快捷键：↑/↓ 选行 · Space 完成 · Enter 编辑 · P 置顶 · / 新建 · Ctrl+Z 撤销"
-          >
-            <span className="status-dot brand" />
-          </span>
-        </div>
+            <span className="pop-title">EasyTodo</span>
+            {snap.open.length > 0 &&
+              (isStackable ? (
+                <button
+                  className="pop-count pop-count-btn"
+                  type="button"
+                  aria-expanded={panelExpanded}
+                  title={panelExpanded ? '展开中 · 移出自动收起' : '移入窗口自动展开全部待办'}
+                  onClick={() => {
+                    if (panelExpanded) {
+                      collapsePanel(false);
+                    } else {
+                      expandPanel(true, true);
+                    }
+                  }}
+                >
+                  {snap.open.length}
+                </button>
+              ) : (
+                <span className="pop-count">{snap.open.length}</span>
+              ))}
+          </div>
+          <div className="pop-tools">
+            <button
+              className={`icon-btn pop-tool-reveal ${utilityToolsVisible ? 'is-revealed' : ''} ${
+                settings?.muted ? 'is-active' : ''
+              }`}
+              style={{ ['--tool-order' as string]: 0 }}
+              type="button"
+              tabIndex={utilityToolsVisible ? 0 : -1}
+              aria-hidden={!utilityToolsVisible}
+              onClick={handleToggleMute}
+              aria-pressed={settings?.muted ?? false}
+              title={settings?.muted ? '通知已静音（点击恢复）' : '静音后台通知'}
+              aria-label={settings?.muted ? '恢复后台通知' : '静音后台通知'}
+            >
+              {settings?.muted ? <IconBellOff size={14} /> : <IconBell size={14} />}
+            </button>
+            <button
+              className={`icon-btn pop-tool-reveal ${utilityToolsVisible ? 'is-revealed' : ''}`}
+              style={{ ['--tool-order' as string]: 1 }}
+              type="button"
+              tabIndex={utilityToolsVisible ? 0 : -1}
+              aria-hidden={!utilityToolsVisible}
+              onClick={() => api.openWizard()}
+              title="设置与 AI 工具接入"
+              aria-label="设置与 AI 工具接入"
+            >
+              <IconSettings size={14} />
+            </button>
+            <button
+              ref={closeBtnRef}
+              className="icon-btn pop-close-btn"
+              type="button"
+              onPointerEnter={() => {
+                if (!panelExpandedRef.current) {
+                  closeDeadZoneActiveRef.current = true;
+                  cancelPendingHoverIntent();
+                }
+              }}
+              onClick={() => api.hidePopover()}
+              title="收起 (Esc)"
+              aria-label="收起面板"
+            >
+              <IconClose size={13} />
+            </button>
+          </div>
+        </header>
 
-        <div
-          id="historyBody"
-          ref={historyBodyRef}
-          className={`history-body ${historyOpen ? 'is-open' : ''}`}
-          hidden={historyHidden}
-        >
-          <div className="history-tools">
-            <div className="history-search">
-              <IconSearch size={12} />
-              <input
-                type="text"
-                value={historyQuery}
-                onChange={(e) => setHistoryQuery(e.target.value)}
-                placeholder="搜索历史…"
-                aria-label="搜索历史已完成待办"
-              />
-            </div>
-            {snap.history.length > 0 && (
-              <button
-                className={`btn btn-ghost btn-sm ${confirmClearHistory ? 'danger' : ''}`}
-                type="button"
-                onClick={() => {
-                  if (!confirmClearHistory) {
-                    setConfirmClearHistory(true);
+        <div className="quick-add-wrap">
+          <form className="quick-add" onSubmit={handleQuickAddForm}>
+            <label htmlFor="quick-add-field" className="sr-only">
+              新建待办
+            </label>
+            <span className="pop-icon-slot quick-add-icon">
+              <IconPlus size={14} />
+            </span>
+            <input
+              id="quick-add-field"
+              ref={quickInputRef}
+              className="quick-add-input"
+              type="text"
+              value={quickText}
+              onChange={(e) => setQuickText(e.target.value)}
+              onKeyDown={(e) => {
+                if (projectSuggestions.length > 0) {
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    setSuggestIdx((i) => (i + 1) % projectSuggestions.length);
                     return;
                   }
-                  setConfirmClearHistory(false);
-                  api.clearHistory().catch(() => {});
-                }}
-              >
-                {confirmClearHistory ? '确认清空' : '清空'}
-              </button>
-            )}
+                  if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    setSuggestIdx(
+                      (i) => (i - 1 + projectSuggestions.length) % projectSuggestions.length,
+                    );
+                    return;
+                  }
+                  if (e.key === 'Tab' || (e.key === 'Enter' && !isImeComposing(e))) {
+                    e.preventDefault();
+                    const chosen = projectSuggestions[suggestIdx] ?? projectSuggestions[0];
+                    if (chosen) applyProjectSuggestion(chosen.name);
+                    return;
+                  }
+                }
+                if (e.key === 'Enter') {
+                  if (isImeComposing(e)) return;
+                  e.preventDefault();
+                  submitQuickAdd();
+                }
+              }}
+              placeholder="新建待办… 输入 # 自动匹配项目"
+              autoComplete="off"
+            />
+            {activeScopeProject && <span className="quick-add-scope">#{activeScopeProject}</span>}
+            <button
+              className={`quick-add-submit ${hasQuickInput ? 'is-ready' : ''}`}
+              type="submit"
+              disabled={!hasQuickInput}
+              title="回车添加 (Enter)"
+              aria-label="添加待办"
+            >
+              <IconReturn size={11} />
+            </button>
+          </form>
+
+          {projectSuggestions.length > 0 && (
+            <div className="quick-suggest" role="listbox" aria-label="匹配已有项目">
+              <div className="quick-suggest-head">选择已有项目（Tab / Enter）</div>
+              {projectSuggestions.map((p, i) => (
+                <button
+                  key={p.name}
+                  type="button"
+                  role="option"
+                  aria-selected={i === suggestIdx}
+                  className={`quick-suggest-item ${i === suggestIdx ? 'active' : ''}`}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    applyProjectSuggestion(p.name);
+                  }}
+                >
+                  <span>
+                    <span className="hash">#</span>
+                    {p.name}
+                  </span>
+                  {p.openCount > 0 && <span className="cnt">{p.openCount}</span>}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {filterTabs.length > 0 && (
+          <div className="filter-bar-row">
+            <div className="filter-bar" role="tablist" aria-label="项目筛选">
+              {filterTabs.map((t) => (
+                <button
+                  key={t.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={filter === t.key}
+                  className={`filter-tab ${filter === t.key ? 'active' : ''}`}
+                  onClick={() => handleFilterSelect(t.key)}
+                >
+                  <span>{t.label}</span>
+                  <span className="cnt">{t.cnt}</span>
+                </button>
+              ))}
+            </div>
           </div>
-          <div className="history-scroll linear-scroll">
-            {filteredHistory.length === 0 ? (
-              <div className="empty-state" style={{ padding: '18px' }}>
-                暂无历史记录
-              </div>
-            ) : (
-              filteredHistory.map((h) => {
-                const isAi = h.completedBy === 'ai';
-                const cleanReason = (h.completedReason || '').trim();
-                const showReason = isAi || !DEFAULT_MANUAL_REASONS.has(cleanReason);
-                return (
-                  <div key={h.id} className="done-item">
-                    <span className={`done-icon-slot ${isAi ? 'is-ai' : ''}`}>
-                      {isAi ? <IconAiCheck size={13} /> : <IconCheck size={12} />}
+        )}
+
+        <div
+          className={`popover-body-stage ${panelExpanded ? 'is-expanded' : 'is-compact'}`}
+          style={stageHeightPx !== null ? { blockSize: `${stageHeightPx}px` } : undefined}
+        >
+          <div
+            id="popTodoScroll"
+            className={`pop-scroll has-linear-scrollbar ${
+              enableScrollHints ? 'scroll-hints' : ''
+            } ${scrollOverflowing ? 'is-scrollable' : 'is-non-scrollable'} ${
+              isDeckStacked ? 'is-deck-compact' : ''
+            }`}
+            ref={scrollRef}
+            aria-hidden={historyOpen}
+            onFocus={(e) => {
+              // Ensure full item + focus ring scroll into view on keyboard Tab navigation
+              const slot = (e.target as HTMLElement).closest<HTMLElement>('.todo-card-slot');
+              if (
+                slot &&
+                (e.target as HTMLElement).matches?.(':focus-visible') &&
+                slot.getAnimations().length === 0
+              ) {
+                slot.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+              }
+            }}
+          >
+            <div className="pop-scroll-inner" ref={scrollInnerRef}>
+              {visibleOpen.length === 0 ? (
+                filter !== '__all__' ? (
+                  <div className="empty-hero">
+                    <div className="empty-hero-title">当前分类下暂无未完成待办</div>
+                    <button
+                      className="btn btn-sm"
+                      type="button"
+                      style={{ marginTop: 4 }}
+                      onClick={() => setFilter('__all__')}
+                    >
+                      查看全部待办
+                    </button>
+                  </div>
+                ) : snap.todayDone.length > 0 ? (
+                  <div className="empty-hero">
+                    <span className="empty-hero-icon">
+                      <IconCheck size={14} />
                     </span>
-                    <div className="done-body">
-                      <div className="done-title">{h.title}</div>
-                      {showReason && (
-                        <div className="done-reason">
-                          {isAi && <span className="ai-tag">AI</span>}
-                          {isAi && cleanReason ? ' · ' : ''}
-                          {cleanReason || 'AI 已自动完成'}
-                        </div>
-                      )}
-                    </div>
-                    <div className="done-right">
-                      <span className="done-time">{formatLocalDate(h.completedAt)}</span>
-                      <button
-                        className="btn btn-ghost btn-sm done-undo"
-                        type="button"
-                        onClick={() => api.reopenTodo(h.id).catch(() => {})}
-                      >
-                        恢复
-                      </button>
+                    <div className="empty-hero-title">待办已全部清空</div>
+                    <div className="empty-hero-sub">
+                      今日已完成 {snap.todayDone.length} 项 · 快捷键{' '}
+                      {settings?.hotkey || 'Alt+Shift+T'} 随时呼出
                     </div>
                   </div>
-                );
-              })
-            )}
+                ) : (
+                  <div className="empty-hero">
+                    <div className="empty-hero-title">随时记录下一件事</div>
+                    <div className="empty-hero-sub">
+                      上方输入后按回车即建，支持 #项目名 归类
+                      <br />
+                      也可以直接在 AI 对话中口头记待办或甩聊天截图
+                    </div>
+                  </div>
+                )
+              ) : (
+                <div className="todo-deck-section">
+                  <div
+                    ref={deckRef}
+                    className={`todo-deck ${isDeckStacked ? 'is-stacked' : 'is-expanded'} ${
+                      deckPeeking ? 'is-peeking' : ''
+                    } ${deckTransitioning ? 'is-staggering' : ''} ${
+                      draggingId ? 'is-reordering' : ''
+                    }`}
+                    style={{ ['--deck-stacked-h' as string]: `${stackedDeckH}px` }}
+                  >
+                    {visibleOpen.map((t, idx) => (
+                      <TodoCardItem
+                        key={t.id}
+                        todo={t}
+                        index={idx}
+                        totalCount={visibleOpen.length}
+                        isDeckStacked={isDeckStacked}
+                        isDeckPeeking={deckPeeking}
+                        isDeckTransitioning={deckTransitioning}
+                        isEditing={editingId === t.id}
+                        isFocused={activeFocusKey === `open:${t.id}`}
+                        isSelected={selectedIdx === idx}
+                        isUnread={t.unreadEvent !== 'none'}
+                        isCompleting={completingIds.has(t.id)}
+                        isUndoing={undoingIds.has(t.id)}
+                        isDeleting={deletingIds.has(t.id)}
+                        isDragging={draggingId === t.id}
+                        isAnyDragging={draggingId !== null}
+                        isKeyboardGrabbed={kbGrabbedId === t.id}
+                        canReorder={canReorder}
+                        showProjectChip={filter === '__all__'}
+                        useSiblingFallback={NEEDS_SIBLING_FALLBACK}
+                        editTitle={editTitle}
+                        editNote={editNote}
+                        editProject={editProject}
+                        knownProjects={knownProjects}
+                        editTitleRef={editTitleRef}
+                        registerSlotEl={registerSlotEl}
+                        onEditTitleChange={setEditTitle}
+                        onEditNoteChange={setEditNote}
+                        onEditProjectChange={setEditProject}
+                        onSaveEdit={saveEdit}
+                        onCancelEdit={cancelEdit}
+                        onStartEdit={startEdit}
+                        onComplete={handleCompleteTodo}
+                        onCompleteAnimDone={handleCompleteAnimDone}
+                        onUndoAnimDone={handleUndoAnimDone}
+                        onDelete={handleDeleteTodo}
+                        onDeleteAnimDone={handleDeleteAnimDone}
+                        onTogglePin={handleTogglePin}
+                        onExpandDeck={() => expandPanel(true, true)}
+                        onDragHandlePointerDown={handleDragHandlePointerDown}
+                        onDragHandleKeyDown={handleDragHandleKeyDown}
+                        onDragHandleBlur={handleDragHandleBlur}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {snap.todayDone.length > 0 && (
+                <div
+                  className={`today-done-section ${showTodayDone ? '' : 'is-compact-hidden'}`}
+                  aria-hidden={!showTodayDone}
+                >
+                  <div className="section-head">
+                    <span>今日完成 · {snap.todayDone.length}</span>
+                  </div>
+                  {snap.todayDone.map((d) => {
+                    const isFocused = activeFocusKey === `done:${d.id}`;
+                    const isAi = d.completedBy === 'ai';
+                    const cleanReason = (d.completedReason || '').trim();
+                    const showReasonLine = isAi || !DEFAULT_MANUAL_REASONS.has(cleanReason);
+                    return (
+                      <div
+                        key={d.id}
+                        data-done-id={d.id}
+                        tabIndex={-1}
+                        className={`done-item ${isFocused ? 'is-focused' : ''}`}
+                      >
+                        <span className={`done-icon-slot ${isAi ? 'is-ai' : ''}`}>
+                          {isAi ? <IconAiCheck size={14} /> : <IconCheck size={13} />}
+                        </span>
+                        <div className="done-body">
+                          <div className="done-title">{d.title}</div>
+                          {showReasonLine && (
+                            <div className="done-reason" title={cleanReason}>
+                              {isAi && <span className="ai-tag">AI</span>}
+                              {isAi && cleanReason ? ' · ' : ''}
+                              {cleanReason || 'AI 已自动完成'}
+                            </div>
+                          )}
+                        </div>
+                        <div className="done-right">
+                          <span className="done-time">{formatLocalTime(d.completedAt)}</span>
+                          <button
+                            className="btn btn-ghost btn-sm done-undo"
+                            type="button"
+                            title="恢复为未完成 (Ctrl+Z)"
+                            onClick={() => {
+                              if (isFocused) setActiveFocusKey(null);
+                              handleReopenWithUndoFx(d.id, false);
+                            }}
+                          >
+                            <IconUndo size={12} />
+                            撤销
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Floating Linear Overlay Scrollbar (unified elastic over-drag on thumb drag) */}
+          <LinearScrollbar
+            ref={popScrollbarRef}
+            scrollRef={scrollRef}
+            controllerRef={popScrollCtrlRef}
+            visible={scrollOverflowing && !historyOpen && !deckTransitioning}
+            controlsId="popTodoScroll"
+            label="待办列表滚动条"
+            onDragStateChange={(d) => {
+              thumbDraggingRef.current = d;
+              if (!d && !shellHoveredRef.current && !keyboardPinnedRef.current && !hasInteractionLock()) {
+                scheduleHoverCollapse();
+              }
+            }}
+          />
+
+          {/* Floating Overlay Undo Pill (Zero layout shift / Zero pointer drift) */}
+          {undoBar && !historyOpen && (
+            <div className="pop-undo-bar" role="status" aria-live="polite">
+              <span className="pop-undo-text">
+                {undoBar.kind === 'delete' ? '已删除 ' : '已完成 '}
+                <strong>{undoBar.title}</strong>
+              </span>
+              <button className="btn btn-sm" type="button" onClick={executeUndo}>
+                <IconUndo size={11} />
+                撤销
+              </button>
+            </div>
+          )}
+
+          {/* In-Place Overlay History Sheet (Slides up smoothly without moving footer button!) */}
+          <div
+            id="historySheet"
+            className={`history-sheet ${historyOpen ? 'is-open' : ''}`}
+            aria-hidden={!historyOpen}
+          >
+            <div className="history-tools">
+              <div className="history-search">
+                <IconSearch size={12} />
+                <input
+                  ref={historySearchRef}
+                  type="text"
+                  value={historyQuery}
+                  onChange={(e) => setHistoryQuery(e.target.value)}
+                  placeholder="搜索历史…"
+                  aria-label="搜索历史已完成待办"
+                  tabIndex={historyOpen ? 0 : -1}
+                />
+              </div>
+              {snap.history.length > 0 && (
+                <button
+                  className={`btn btn-ghost btn-sm ${confirmClearHistory ? 'danger' : ''}`}
+                  type="button"
+                  tabIndex={historyOpen ? 0 : -1}
+                  onClick={() => {
+                    if (!confirmClearHistory) {
+                      setConfirmClearHistory(true);
+                      return;
+                    }
+                    setConfirmClearHistory(false);
+                    api.clearHistory().catch(() => {});
+                  }}
+                >
+                  {confirmClearHistory ? '确认清空' : '清空'}
+                </button>
+              )}
+            </div>
+            <div className="history-scroll-stage">
+              <div
+                id="historyScrollArea"
+                className="history-scroll has-linear-scrollbar"
+                ref={historyScrollRef}
+              >
+                <div className="history-scroll-inner" ref={historyScrollInnerRef}>
+                  {filteredHistory.length === 0 ? (
+                    <div className="empty-state" style={{ padding: '28px 18px' }}>
+                      暂无历史记录
+                    </div>
+                  ) : (
+                    filteredHistory.map((h) => {
+                      const isAi = h.completedBy === 'ai';
+                      const cleanReason = (h.completedReason || '').trim();
+                      const showReason = isAi || !DEFAULT_MANUAL_REASONS.has(cleanReason);
+                      return (
+                        <div key={h.id} className="done-item">
+                          <span className={`done-icon-slot ${isAi ? 'is-ai' : ''}`}>
+                            {isAi ? <IconAiCheck size={13} /> : <IconCheck size={12} />}
+                          </span>
+                          <div className="done-body">
+                            <div className="done-title">{h.title}</div>
+                            {showReason && (
+                              <div className="done-reason">
+                                {isAi && <span className="ai-tag">AI</span>}
+                                {isAi && cleanReason ? ' · ' : ''}
+                                {cleanReason || 'AI 已自动完成'}
+                              </div>
+                            )}
+                          </div>
+                          <div className="done-right">
+                            <span className="done-time">{formatLocalDate(h.completedAt)}</span>
+                            <button
+                              className="btn btn-ghost btn-sm done-undo"
+                              type="button"
+                              tabIndex={historyOpen ? 0 : -1}
+                              onClick={() => handleReopenWithUndoFx(h.id, true)}
+                            >
+                              恢复
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+              <LinearScrollbar
+                ref={historyScrollbarRef}
+                scrollRef={historyScrollRef}
+                controllerRef={historyScrollCtrlRef}
+                visible={historyOpen && filteredHistory.length > 0}
+                controlsId="historyScrollArea"
+                label="历史记录滚动条"
+                onDragStateChange={(d) => {
+                  thumbDraggingRef.current = d;
+                }}
+              />
+            </div>
           </div>
         </div>
-      </footer>
+
+        <footer className="pop-footer">
+          <div className="history-bar">
+            <button
+              className={`history-trigger ${historyOpen ? 'is-active' : ''}`}
+              type="button"
+              aria-expanded={historyOpen}
+              aria-controls="historySheet"
+              onClick={toggleHistorySheet}
+            >
+              <span className="pop-icon-slot">
+                <IconChevronRight size={12} className="chev-ico" />
+              </span>
+              <span>{historyOpen ? '返回待办列表' : '历史记录'}</span>
+              {!historyOpen && snap.history.length > 0 && (
+                <span className="history-count">{snap.history.length}</span>
+              )}
+            </button>
+            <div className="pop-footer-right">
+              {!panelExpanded && snap.todayDone.length > 0 && visibleOpen.length > 0 && (
+                <span className="footer-compact-hint">今日完成 {snap.todayDone.length}</span>
+              )}
+              <span
+                className="mcp-indicator"
+                title="MCP 本地同步就绪 · 拖拽左侧圆点排序 · ↑/↓ 选行 · Space 完成 · Enter 编辑 · P 置顶 · / 新建 · Ctrl+Z 撤销"
+              >
+                <span className="status-dot brand" />
+              </span>
+            </div>
+          </div>
+        </footer>
+      </div>
     </div>
   );
 }
