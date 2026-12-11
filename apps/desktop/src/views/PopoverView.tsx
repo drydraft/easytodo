@@ -160,9 +160,10 @@ export function PopoverView() {
   const scrollOverflowingRef = useRef<boolean>(scrollOverflowing);
   scrollOverflowingRef.current = scrollOverflowing;
 
-  // Monotonic session-locked expanded height (only unlocks when collapsing back to compact or hiding)
+  // Monotonic session-locked expanded base height (excludes temporary overlay floors like History / #suggest)
   const lockedExpandedHRef = useRef<number | null>(null);
   const allowGrowOnNextLayoutRef = useRef<boolean>(false);
+  const prevVisibleOpenLenRef = useRef<number>(0);
 
   const completingRef = useRef<Set<string>>(new Set());
   const deletingRef = useRef<Set<string>>(new Set());
@@ -645,6 +646,8 @@ export function PopoverView() {
     const chromeH = 44 + 42 + (filterTabs.length > 0 ? 34 : 0) + 34 + 2;
     const maxStageH = Math.max(92, MAX_POPOVER_SHELL_H - chromeH);
     const inner = scrollInnerRef.current;
+    const prevOpenLen = prevVisibleOpenLenRef.current;
+    prevVisibleOpenLenRef.current = visibleOpen.length;
 
     if (!panelExpanded) {
       lockedExpandedHRef.current = null;
@@ -664,33 +667,34 @@ export function PopoverView() {
     }
 
     const naturalH = Math.ceil(inner?.scrollHeight ?? 0);
-    let nextH: number;
+    let baseH: number;
 
     if (lockedExpandedHRef.current === null) {
-      nextH = Math.min(naturalH, maxStageH);
-      if (historyOpen) {
-        nextH = Math.max(nextH, Math.min(MIN_HISTORY_STAGE_H, maxStageH));
-      }
-      if (projectSuggestions.length > 0) {
-        nextH = Math.max(nextH, Math.min(220, maxStageH));
-      }
-      lockedExpandedHRef.current = nextH;
+      baseH = Math.min(naturalH, maxStageH);
+      lockedExpandedHRef.current = baseH;
     } else {
-      nextH = Math.min(lockedExpandedHRef.current, maxStageH);
+      baseH = Math.min(lockedExpandedHRef.current, maxStageH);
 
-      if (historyOpen && nextH < Math.min(MIN_HISTORY_STAGE_H, maxStageH)) {
-        nextH = Math.min(MIN_HISTORY_STAGE_H, maxStageH);
-      }
-      if (projectSuggestions.length > 0 && nextH < Math.min(220, maxStageH)) {
-        nextH = Math.min(220, maxStageH);
-      }
-      if (allowGrowOnNextLayoutRef.current || editingId !== null) {
-        const grown = Math.min(Math.max(nextH, naturalH), maxStageH);
-        nextH = grown;
+      if (
+        allowGrowOnNextLayoutRef.current ||
+        editingId !== null ||
+        visibleOpen.length > prevOpenLen
+      ) {
+        baseH = Math.min(Math.max(baseH, naturalH), maxStageH);
         allowGrowOnNextLayoutRef.current = false;
       }
 
-      lockedExpandedHRef.current = nextH;
+      lockedExpandedHRef.current = baseH;
+    }
+
+    // Temporary overlay floors (History sheet / #project suggestions) expand the stage while open
+    // without polluting lockedExpandedHRef, so closing them smoothly shrinks back to baseH.
+    let nextH = baseH;
+    if (historyOpen) {
+      nextH = Math.max(nextH, Math.min(MIN_HISTORY_STAGE_H, maxStageH));
+    }
+    if (projectSuggestions.length > 0) {
+      nextH = Math.max(nextH, Math.min(220, maxStageH));
     }
 
     setStageHeightPx(nextH);
@@ -1936,6 +1940,14 @@ export function PopoverView() {
         <div
           className={`popover-body-stage ${panelExpanded ? 'is-expanded' : 'is-compact'}`}
           style={stageHeightPx !== null ? { blockSize: `${stageHeightPx}px` } : undefined}
+          onTransitionEnd={(e) => {
+            if (e.target === e.currentTarget && e.propertyName === 'block-size') {
+              popScrollCtrlRef.current?.sync();
+              if (historyOpenRef.current) {
+                historyScrollCtrlRef.current?.sync();
+              }
+            }
+          }}
         >
           <div
             id="popTodoScroll"

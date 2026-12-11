@@ -9,7 +9,7 @@
 零内置模型 · 零 API Key · 任务栏透明待办条 · 原生 MCP & Skill 双向联动
 
 [![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011-0A8155?style=flat-square&logo=windows&logoColor=white)](https://github.com/drydraft/easytodo/releases)
-[![Release](https://img.shields.io/badge/Version-v1.0.1-10B276?style=flat-square)](https://github.com/drydraft/easytodo/releases)
+[![Release](https://img.shields.io/badge/Version-v1.0.2-10B276?style=flat-square)](https://github.com/drydraft/easytodo/releases)
 [![Stack](https://img.shields.io/badge/Tauri%20v2-Rust%20%2B%20React-181B22?style=flat-square)](docs/ARCHITECTURE.md)
 [![MCP](https://img.shields.io/badge/MCP-29%20Clients-10B276?style=flat-square)](docs/AI_INTEGRATION.md)
 [![License](https://img.shields.io/badge/License-MIT-4D5856?style=flat-square)](LICENSE)
