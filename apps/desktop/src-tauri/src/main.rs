@@ -3,7 +3,7 @@
 mod win32_taskbar;
 
 use easytodo_core::integrators::{
-    register_client, scan_clients, standard_mcp_json_snippet, unregister_client,
+    client_config_dir, register_client, scan_clients, standard_mcp_json_snippet, unregister_client,
 };
 use easytodo_core::ipc::{default_pipe_name, start_server, IpcServerHandle};
 use easytodo_core::paths::{
@@ -1002,6 +1002,12 @@ fn unregister_ai_client(client_id: String) -> Result<ClientOperationResult, Stri
 }
 
 #[tauri::command]
+fn open_client_config_dir(client_id: String) -> Result<(), String> {
+    let dir = client_config_dir(&client_id).map_err(|e| e.to_string())?;
+    win32_taskbar::open_in_explorer(&dir)
+}
+
+#[tauri::command]
 fn get_manual_mcp_json() -> String {
     standard_mcp_json_snippet()
 }
@@ -1156,6 +1162,7 @@ fn main() {
             register_ai_client,
             register_ai_clients_batch,
             unregister_ai_client,
+            open_client_config_dir,
             get_manual_mcp_json,
             get_cached_update,
             check_for_updates,

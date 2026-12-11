@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
+  <title>Pi Agent</title>
+  <rect x="2" y="2" width="20" height="20" rx="5.5" fill="#16191F"/>
+  <path d="M6.8 8.4H17.2M9.8 8.4V16.4M14.2 8.4V14.5C14.2 15.6 14.9 16.2 15.9 16.2C16.5 16.2 17 16 17.3 15.6" stroke="#34D399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

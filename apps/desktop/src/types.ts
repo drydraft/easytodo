@@ -83,17 +83,22 @@ export type IntegrationStatus =
   | 'not_installed'
   | 'error';
 
+export type ClientCategory = 'cli' | 'ide' | 'desktop';
+
 export interface DetectedClient {
   id: string;
   name: string;
   iconKey: string;
+  category: ClientCategory;
   version: string | null;
   installed: boolean;
   connected: boolean;
   status: IntegrationStatus;
   statusDetail: string | null;
   configPath: string | null;
+  configPaths: string[];
   skillPath: string | null;
+  skillPaths: string[];
   tooltip: string;
 }
 

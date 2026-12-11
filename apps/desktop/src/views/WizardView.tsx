@@ -19,11 +19,13 @@ import {
   IconMinimize,
   IconPlug,
   IconRefresh,
+  IconSearch,
   IconSliders,
   IconTerminal,
 } from '../components/Icons';
 import type {
   AppSettings,
+  ClientCategory,
   DataInfo,
   DetectedClient,
   UpdateInfo,
@@ -33,10 +35,24 @@ import type {
 type NavKey = 'clients' | 'general' | 'data';
 type ClientsTab = 'scan' | 'manual';
 type ManualGuideTarget = 't3code' | 'generic' | 'skill';
+type CategoryFilter = 'all' | ClientCategory;
 
 const VERIFY_PROMPT = '帮我查一下 EasyTodo 里还有哪些未完成待办';
 const MONO_DARK_ICONS = new Set(['cursor', 'openai', 'kimi', 'opencode', 'cline']);
-const FRAMED_DARK_ICONS = new Set(['t3code']);
+const FRAMED_DARK_ICONS = new Set(['t3code', 'pi', 'kilocode']);
+
+const CATEGORY_LABELS: Record<ClientCategory, string> = {
+  cli: '终端 Agent',
+  ide: 'AI IDE',
+  desktop: '桌面端',
+};
+
+const MANUAL_SHORT_HINT: Record<string, string> = {
+  t3code: '在设置 → 工具中填入本地命令',
+  workbuddy: '在设置 → 连接器 / MCP 导入 JSON',
+  cherry_studio: '在设置 → MCP 服务器从 JSON 导入',
+  lingma: '在个人设置 → MCP 服务粘贴配置',
+};
 
 function compactPath(full: string | undefined): string {
   if (!full) return '本地 SQLite 目录';
@@ -46,12 +62,37 @@ function compactPath(full: string | undefined): string {
   return `…/${parts.slice(-2).join('/')}`;
 }
 
+function formatDisplayPath(full: string): string {
+  const appDataMatch = full.match(/^[A-Za-z]:\\Users\\[^\\]+\\AppData\\Roaming\\(.+)$/i);
+  if (appDataMatch) {
+    return `%AppData%\\${appDataMatch[1]}`;
+  }
+  const localAppDataMatch = full.match(/^[A-Za-z]:\\Users\\[^\\]+\\AppData\\Local\\(.+)$/i);
+  if (localAppDataMatch) {
+    return `%LocalAppData%\\${localAppDataMatch[1]}`;
+  }
+  const homeMatch = full.match(/^[A-Za-z]:\\Users\\[^\\]+\\(.+)$/i);
+  if (homeMatch) {
+    return `~/${homeMatch[1].replace(/\\/g, '/')}`;
+  }
+  return full;
+}
+
 export function WizardView() {
   const [nav, setNav] = useState<NavKey>('clients');
   const [clientsTab, setClientsTab] = useState<ClientsTab>('scan');
   const [guideTarget, setGuideTarget] = useState<ManualGuideTarget>('t3code');
   const [clients, setClients] = useState<DetectedClient[]>([]);
-  const [checkedMap, setCheckedMap] = useState<Record<string, boolean>>({});
+  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
+  const [focusedId, setFocusedId] = useState<string | null>(null);
+  const [justToggledIds, setJustToggledIds] = useState<Set<string>>(() => new Set());
+  const [busyIds, setBusyIds] = useState<Set<string>>(() => new Set());
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const [missingOpen, setMissingOpen] = useState(false);
+
   const [settings, setSettings] = useState<AppSettings>({
     hotkey: 'Alt+Shift+T',
     theme: 'system',
@@ -71,18 +112,16 @@ export function WizardView() {
   const [manualJson, setManualJson] = useState('');
   const [skillContent, setSkillContent] = useState('');
   const [recordingHotkey, setRecordingHotkey] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [restartNotice, setRestartNotice] = useState<string | null>(null);
-  const [footerMsg, setFooterMsg] = useState('MCP 本地服务就绪');
+  const [footerMsg, setFooterMsg] = useState('写入前自动备份原配置 · 打开开关即接入');
   const [footerIsError, setFooterIsError] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [installingUpdate, setInstallingUpdate] = useState(false);
   const [updateProgress, setUpdateProgress] = useState<UpdateProgress | null>(null);
-  const [showMissingClients, setShowMissingClients] = useState(false);
 
-  const selectAllRef = useRef<HTMLInputElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const toggleTimersRef = useRef<Record<string, number>>({});
 
   const setStatus = useCallback((msg: string, isErr = false) => {
     setFooterMsg(msg);
@@ -99,23 +138,48 @@ export function WizardView() {
     return () => mq.removeEventListener('change', onChange);
   }, []);
 
+  useEffect(() => {
+    return () => {
+      Object.values(toggleTimersRef.current).forEach((t) => window.clearTimeout(t));
+    };
+  }, []);
+
+  const markJustToggled = useCallback((ids: string[]) => {
+    setJustToggledIds((prev) => {
+      const next = new Set(prev);
+      for (const id of ids) next.add(id);
+      return next;
+    });
+    for (const id of ids) {
+      if (toggleTimersRef.current[id]) {
+        window.clearTimeout(toggleTimersRef.current[id]);
+      }
+      toggleTimersRef.current[id] = window.setTimeout(() => {
+        setJustToggledIds((cur) => {
+          if (!cur.has(id)) return cur;
+          const next = new Set(cur);
+          next.delete(id);
+          return next;
+        });
+        delete toggleTimersRef.current[id];
+      }, 9000);
+    }
+  }, []);
+
   const scan = useCallback(
-    async (preserveSelection = false) => {
-      setStatus('正在扫描本机 AI 工具…');
+    async (quiet = false) => {
+      setScanning(true);
+      if (!quiet) setStatus('正在扫描本机 AI 工具…');
       try {
         const list = await api.scanAiClients();
         setClients(list);
-        setCheckedMap((prev) => {
-          const next: Record<string, boolean> = {};
-          for (const c of list) {
-            const canBatchSelect = c.installed && c.status !== 'manual' && !c.connected;
-            next[c.id] = canBatchSelect && (!preserveSelection || !(c.id in prev) || prev[c.id]);
-          }
-          return next;
-        });
-        setStatus('MCP 本地服务就绪');
+        if (!quiet) {
+          setStatus('写入前自动备份原配置 · 打开开关即接入');
+        }
       } catch (e) {
         setStatus(`扫描失败：${String(e)}`, true);
+      } finally {
+        setScanning(false);
       }
     },
     [setStatus],
@@ -195,7 +259,158 @@ export function WizardView() {
     };
   }, [scan, handleCheckUpdate, setStatus]);
 
-  // Keyboard shortcuts: F5 rescan, Esc cancel hotkey recording, Hotkey capture
+  const installedClients = useMemo(() => clients.filter((c) => c.installed), [clients]);
+  const missingClients = useMemo(() => clients.filter((c) => !c.installed), [clients]);
+  const autoClients = useMemo(
+    () => installedClients.filter((c) => c.status !== 'manual'),
+    [installedClients],
+  );
+  const connectedClients = useMemo(
+    () => autoClients.filter((c) => c.connected),
+    [autoClients],
+  );
+  const pendingAutoClients = useMemo(
+    () => autoClients.filter((c) => !c.connected),
+    [autoClients],
+  );
+  const hasConnectedT3Harness = useMemo(
+    () => connectedClients.some((c) => ['claude', 'codex', 'antigravity'].includes(c.id)),
+    [connectedClients],
+  );
+
+  // Category counts over detected tools (only render non-empty categories)
+  const categoryCounts = useMemo(() => {
+    const counts: Record<ClientCategory, number> = { cli: 0, ide: 0, desktop: 0 };
+    for (const c of installedClients) {
+      counts[c.category] = (counts[c.category] || 0) + 1;
+    }
+    return counts;
+  }, [installedClients]);
+
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+
+  const matchesFilter = useCallback(
+    (c: DetectedClient, applyCategory: boolean) => {
+      if (applyCategory && categoryFilter !== 'all' && c.category !== categoryFilter) {
+        return false;
+      }
+      if (!normalizedQuery) return true;
+      return (
+        c.name.toLowerCase().includes(normalizedQuery) ||
+        c.id.toLowerCase().includes(normalizedQuery) ||
+        CATEGORY_LABELS[c.category].toLowerCase().includes(normalizedQuery)
+      );
+    },
+    [categoryFilter, normalizedQuery],
+  );
+
+  const filteredConnected = useMemo(
+    () => connectedClients.filter((c) => matchesFilter(c, true)),
+    [connectedClients, matchesFilter],
+  );
+
+  const filteredReady = useMemo(() => {
+    const rank = (s: DetectedClient['status']) =>
+      s === 'error' ? 0 : s === 'update_needed' ? 1 : 2;
+    return pendingAutoClients
+      .filter((c) => matchesFilter(c, true))
+      .sort((a, b) => rank(a.status) - rank(b.status));
+  }, [pendingAutoClients, matchesFilter]);
+
+  const filteredManual = useMemo(
+    () =>
+      installedClients.filter((c) => c.status === 'manual' && matchesFilter(c, true)),
+    [installedClients, matchesFilter],
+  );
+
+  const filteredMissing = useMemo(
+    () => missingClients.filter((c) => matchesFilter(c, categoryFilter !== 'all' && !normalizedQuery)),
+    [missingClients, matchesFilter, categoryFilter, normalizedQuery],
+  );
+
+  const visibleAutoList = useMemo(
+    () => [...filteredConnected, ...filteredReady],
+    [filteredConnected, filteredReady],
+  );
+
+  const handleToggleExpand = useCallback((id: string) => {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const handleToggleClient = useCallback(
+    async (c: DetectedClient) => {
+      if (busyIds.has(c.id) || batchBusy) return;
+      setBusyIds((prev) => new Set(prev).add(c.id));
+      try {
+        if (c.connected) {
+          const res = await api.unregisterAiClient(c.id);
+          await scan(true);
+          setJustToggledIds((prev) => {
+            if (!prev.has(c.id)) return prev;
+            const next = new Set(prev);
+            next.delete(c.id);
+            return next;
+          });
+          setStatus(`${res.message}（已备份原配置）`);
+        } else {
+          const res = await api.registerAiClient(c.id);
+          await scan(true);
+          markJustToggled([c.id]);
+          setStatus(`${res.message}（已备份原配置），重启或新开会话生效`);
+        }
+      } catch (e) {
+        setStatus(String(e), true);
+      } finally {
+        setBusyIds((prev) => {
+          const next = new Set(prev);
+          next.delete(c.id);
+          return next;
+        });
+      }
+    },
+    [busyIds, batchBusy, scan, markJustToggled, setStatus],
+  );
+
+  const handleConnectAll = useCallback(async () => {
+    const targets = pendingAutoClients.filter((c) => c.status !== 'error');
+    if (targets.length === 0 || batchBusy) return;
+    setBatchBusy(true);
+    try {
+      const results = await api.registerAiClientsBatch(targets.map((c) => c.id));
+      const okIds = results.filter((r) => r.ok).map((r) => r.clientId);
+      const failCount = results.length - okIds.length;
+      await scan(true);
+      if (okIds.length > 0) {
+        markJustToggled(okIds);
+      }
+      setStatus(
+        failCount > 0
+          ? `已接入 ${okIds.length} 个工具，${failCount} 个写入失败`
+          : `已一键接入 ${okIds.length} 个工具并自动备份，重启客户端生效`,
+        failCount > 0,
+      );
+    } finally {
+      setBatchBusy(false);
+    }
+  }, [pendingAutoClients, batchBusy, scan, markJustToggled, setStatus]);
+
+  const handleOpenConfigDir = useCallback(
+    async (c: DetectedClient) => {
+      try {
+        await api.openClientConfigDir(c.id);
+      } catch (e) {
+        setStatus(String(e), true);
+      }
+    },
+    [setStatus],
+  );
+
+  // Keyboard shortcuts: Hotkey capture, F5 rescan, / search, ↑/↓/Space/Enter row nav
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (recordingHotkey) {
@@ -225,53 +440,102 @@ export function WizardView() {
         return;
       }
 
-      if (e.key === 'F5' && nav === 'clients') {
+      if (nav !== 'clients') return;
+
+      if (e.key === 'F5') {
         e.preventDefault();
-        scan(true);
+        scan(false);
+        return;
+      }
+
+      if (clientsTab !== 'scan') return;
+
+      const target = e.target as HTMLElement | null;
+      const inInput =
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target?.tagName === 'SUMMARY';
+
+      if (e.key === '/' && !inInput && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        if (target === searchInputRef.current) {
+          if (searchQuery) {
+            setSearchQuery('');
+          } else {
+            searchInputRef.current?.blur();
+          }
+          return;
+        }
+        if (focusedId) {
+          setFocusedId(null);
+        }
+        return;
+      }
+
+      if (inInput) {
+        if (target === searchInputRef.current && e.key === 'ArrowDown' && visibleAutoList.length > 0) {
+          e.preventDefault();
+          searchInputRef.current?.blur();
+          setFocusedId(visibleAutoList[0].id);
+        }
+        return;
+      }
+
+      if (visibleAutoList.length === 0) return;
+
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const curIdx = focusedId ? visibleAutoList.findIndex((c) => c.id === focusedId) : -1;
+        const nextIdx =
+          e.key === 'ArrowDown'
+            ? curIdx < 0
+              ? 0
+              : Math.min(curIdx + 1, visibleAutoList.length - 1)
+            : curIdx <= 0
+              ? 0
+              : curIdx - 1;
+        setFocusedId(visibleAutoList[nextIdx].id);
+        return;
+      }
+
+      if (focusedId && e.key === ' ') {
+        const hit = visibleAutoList.find((c) => c.id === focusedId);
+        if (hit) {
+          e.preventDefault();
+          handleToggleClient(hit);
+        }
+        return;
+      }
+
+      if (focusedId && e.key === 'Enter') {
+        const hit = visibleAutoList.find((c) => c.id === focusedId);
+        if (hit) {
+          e.preventDefault();
+          handleToggleExpand(hit.id);
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [recordingHotkey, settings, scan, nav, setStatus]);
-
-  const installedClients = useMemo(() => clients.filter((c) => c.installed), [clients]);
-  const missingClients = useMemo(() => clients.filter((c) => !c.installed), [clients]);
-  const autoClients = useMemo(
-    () => installedClients.filter((c) => c.status !== 'manual'),
-    [installedClients],
-  );
-  const manualInstalledClients = useMemo(
-    () => installedClients.filter((c) => c.status === 'manual'),
-    [installedClients],
-  );
-  const connectedClients = useMemo(
-    () => autoClients.filter((c) => c.connected),
-    [autoClients],
-  );
-  const pendingAutoClients = useMemo(
-    () => autoClients.filter((c) => !c.connected),
-    [autoClients],
-  );
-  const selectableIds = useMemo(() => pendingAutoClients.map((c) => c.id), [pendingAutoClients]);
-  const checkedCount = useMemo(
-    () => selectableIds.filter((id) => checkedMap[id]).length,
-    [selectableIds, checkedMap],
-  );
-  const pendingChecked = useMemo(
-    () => pendingAutoClients.filter((c) => checkedMap[c.id]),
-    [pendingAutoClients, checkedMap],
-  );
-  const hasConnectedT3Harness = useMemo(
-    () => connectedClients.some((c) => ['claude', 'codex', 'antigravity'].includes(c.id)),
-    [connectedClients],
-  );
-
-  // Sync native indeterminate state on Select-All checkbox
-  useEffect(() => {
-    const el = selectAllRef.current;
-    if (!el) return;
-    el.indeterminate = checkedCount > 0 && checkedCount < selectableIds.length;
-  }, [checkedCount, selectableIds.length]);
+  }, [
+    recordingHotkey,
+    settings,
+    scan,
+    nav,
+    clientsTab,
+    searchQuery,
+    focusedId,
+    visibleAutoList,
+    handleToggleClient,
+    handleToggleExpand,
+    setStatus,
+  ]);
 
   const patchSettings = async (patch: Partial<AppSettings>, msg?: string) => {
     const next = { ...settings, ...patch };
@@ -285,63 +549,6 @@ export function WizardView() {
       if (msg) setStatus(msg);
     } catch (e) {
       setStatus(String(e), true);
-    }
-  };
-
-  const handleToggleSelectAll = (checked: boolean) => {
-    setCheckedMap((prev) => {
-      const next = { ...prev };
-      for (const id of selectableIds) next[id] = checked;
-      return next;
-    });
-  };
-
-  const handleBatchApply = async () => {
-    if (pendingChecked.length === 0 || busy) return;
-    setBusy(true);
-    try {
-      const results = await api.registerAiClientsBatch(pendingChecked.map((c) => c.id));
-      const okCount = results.filter((r) => r.ok).length;
-      const failCount = results.length - okCount;
-      await scan(true);
-      if (okCount > 0) {
-        setRestartNotice(`已写入 ${okCount} 个工具配置并自动备份，重启对应客户端或新开会话后生效`);
-      }
-      setStatus(
-        failCount > 0
-          ? `已接入 ${okCount} 项，${failCount} 项失败`
-          : `已完成 ${okCount} 项接入并备份原配置`,
-        failCount > 0,
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleSingleRegister = async (id: string) => {
-    setBusy(true);
-    try {
-      const res = await api.registerAiClient(id);
-      await scan(true);
-      setRestartNotice(`${res.message}（已备份原配置），重启该客户端或新开会话后生效`);
-      setStatus(res.message);
-    } catch (e) {
-      setStatus(String(e), true);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleSingleUnregister = async (id: string) => {
-    setBusy(true);
-    try {
-      const res = await api.unregisterAiClient(id);
-      await scan(true);
-      setStatus(res.message);
-    } catch (e) {
-      setStatus(String(e), true);
-    } finally {
-      setBusy(false);
     }
   };
 
@@ -411,117 +618,152 @@ export function WizardView() {
   const pageTitle =
     nav === 'clients' ? 'AI 工具接入' : nav === 'general' ? '偏好设置' : '数据与备份';
 
-  const renderClientRow = (c: DetectedClient) => {
-    const isManual = c.installed && c.status === 'manual';
+  const renderAutoRow = (c: DetectedClient) => {
+    const isExpanded = expandedIds.has(c.id);
+    const isFocused = focusedId === c.id;
+    const isRowBusy = busyIds.has(c.id) || batchBusy;
+    const isJustToggled = justToggledIds.has(c.id);
+    const cfgList = c.configPaths.length > 0 ? c.configPaths : c.configPath ? [c.configPath] : [];
+    const skillList = c.skillPaths.length > 0 ? c.skillPaths : c.skillPath ? [c.skillPath] : [];
+
     return (
       <div
         key={c.id}
-        className={`client-row ${c.installed ? '' : 'not-installed'}`}
-        title={c.tooltip}
+        className={`client-item ${isExpanded ? 'is-expanded' : ''} ${isFocused ? 'is-focused' : ''}`}
       >
-        {!c.installed ? (
-          <span className="client-slot-dash" aria-hidden="true">
-            ·
-          </span>
-        ) : isManual ? (
-          <span className="client-slot-guide" title="客户端内添加">
-            <IconBook size={13} />
-          </span>
-        ) : c.connected ? (
-          <span className="client-done-mark" title="已接入">
-            <IconCheck size={13} />
-          </span>
-        ) : (
-          <label className="cb-slot" aria-label={`选择 ${c.name}`}>
-            <input
-              className="cb-input"
-              type="checkbox"
-              checked={Boolean(checkedMap[c.id])}
-              onChange={(e) => setCheckedMap((m) => ({ ...m, [c.id]: e.target.checked }))}
+        <div
+          className="client-item-row"
+          onClick={() => {
+            setFocusedId(null);
+            handleToggleExpand(c.id);
+          }}
+        >
+          <div className="client-item-left">
+            <img
+              className="client-logo"
+              data-mono-dark={MONO_DARK_ICONS.has(c.iconKey) ? 'true' : undefined}
+              data-framed-dark={FRAMED_DARK_ICONS.has(c.iconKey) ? 'true' : undefined}
+              src={`/assets/third-party/${c.iconKey}.svg`}
+              alt=""
             />
-          </label>
+            <span className="client-name">{c.name}</span>
+          </div>
+
+          <div className="client-item-right">
+            {isJustToggled && c.connected ? (
+              <span className="client-meta-text is-live">已写入 · 重启生效</span>
+            ) : c.status === 'error' ? (
+              <span className="client-meta-text is-err">配置异常</span>
+            ) : c.status === 'update_needed' ? (
+              <button
+                className="client-fix-btn"
+                type="button"
+                disabled={isRowBusy}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleToggleClient(c);
+                }}
+              >
+                {c.statusDetail || '待同步'}
+              </button>
+            ) : c.connected && skillList.length > 0 ? (
+              <span className="client-meta-text">MCP + Skill</span>
+            ) : null}
+
+            <span className="client-row-chev" aria-hidden="true">
+              <IconChevronRight size={12} />
+            </span>
+
+            <span
+              className="client-switch-wrap"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <input
+                className="linear-switch"
+                type="checkbox"
+                role="switch"
+                {...({ switch: '' } as Record<string, string>)}
+                checked={c.connected}
+                disabled={isRowBusy}
+                aria-label={`${c.connected ? '断开' : '接入'} ${c.name}`}
+                onChange={() => handleToggleClient(c)}
+              />
+            </span>
+          </div>
+        </div>
+
+        {isExpanded && (
+          <div className="client-inspector">
+            {cfgList.map((p, idx) => (
+              <div className="insp-line" key={p}>
+                <span className="insp-key">{idx === 0 ? '配置' : ''}</span>
+                <span className="insp-path" title={p}>
+                  {formatDisplayPath(p)}
+                </span>
+                {idx === 0 && (
+                  <span className="insp-actions">
+                    <button
+                      className="insp-link"
+                      type="button"
+                      onClick={() => copyText(p, `cfg-${c.id}`, `已复制 ${c.name} 配置路径`)}
+                    >
+                      {copiedKey === `cfg-${c.id}` ? '已复制' : '复制'}
+                    </button>
+                    <button
+                      className="insp-link"
+                      type="button"
+                      onClick={() => handleOpenConfigDir(c)}
+                    >
+                      打开目录
+                    </button>
+                  </span>
+                )}
+              </div>
+            ))}
+
+            {skillList.length > 0 ? (
+              skillList.map((s, idx) => (
+                <div className="insp-line" key={s}>
+                  <span className="insp-key">{idx === 0 ? 'Skill' : ''}</span>
+                  <span className="insp-path" title={s}>
+                    {formatDisplayPath(s)}
+                  </span>
+                  {idx === 0 && (
+                    <span className="insp-note">
+                      {c.connected ? '已自动同步' : '开启时自动写入'}
+                    </span>
+                  )}
+                </div>
+              ))
+            ) : (
+              <div className="insp-line">
+                <span className="insp-key">Skill</span>
+                <span className="insp-note">仅需 MCP 配置，无需额外 Skill</span>
+              </div>
+            )}
+
+            {c.status === 'error' && c.statusDetail && (
+              <div className="insp-line">
+                <span className="insp-key">异常</span>
+                <span className="insp-err">{c.statusDetail}</span>
+              </div>
+            )}
+          </div>
         )}
-
-        <div className="client-info">
-          <img
-            className="client-logo"
-            data-mono-dark={MONO_DARK_ICONS.has(c.iconKey) ? 'true' : undefined}
-            data-framed-dark={FRAMED_DARK_ICONS.has(c.iconKey) ? 'true' : undefined}
-            src={`/assets/third-party/${c.iconKey}.svg`}
-            alt=""
-          />
-          <span className="client-name">{c.name}</span>
-        </div>
-
-        <div>
-          {!c.installed ? (
-            <span className="status-cell muted">未检测到</span>
-          ) : isManual ? (
-            <span className="status-cell idle">客户端内添加</span>
-          ) : c.status === 'connected' ? (
-            <span className="status-cell ok">
-              <IconCheck size={13} />
-              已接入
-            </span>
-          ) : c.status === 'update_needed' ? (
-            <span className="status-cell warn">
-              <span className="status-dot warn" />
-              {c.statusDetail || '待更新'}
-            </span>
-          ) : c.status === 'error' ? (
-            <span className="status-cell err" title={c.statusDetail || ''}>
-              <span className="status-dot err" />
-              配置异常
-            </span>
-          ) : (
-            <span className="status-cell idle">
-              <span className="status-dot" />
-              未接入
-            </span>
-          )}
-        </div>
-
-        <div className="client-row-action">
-          {!c.installed ? (
-            <button
-              className="btn btn-ghost btn-sm"
-              type="button"
-              onClick={() => openGuide('generic')}
-            >
-              手动配
-            </button>
-          ) : isManual ? (
-            <button
-              className="btn btn-sm"
-              type="button"
-              onClick={() => openGuide(c.id === 't3code' ? 't3code' : 'generic')}
-            >
-              去配置
-              <IconArrowRight size={11} />
-            </button>
-          ) : c.status === 'connected' ? (
-            <button
-              className="btn btn-ghost btn-sm danger"
-              type="button"
-              disabled={busy}
-              onClick={() => handleSingleUnregister(c.id)}
-            >
-              取消
-            </button>
-          ) : (
-            <button
-              className="btn btn-sm"
-              type="button"
-              disabled={busy}
-              onClick={() => handleSingleRegister(c.id)}
-            >
-              {c.status === 'update_needed' ? '更新' : '接入'}
-            </button>
-          )}
-        </div>
       </div>
     );
   };
+
+  const connectablePendingCount = useMemo(
+    () => pendingAutoClients.filter((c) => c.status !== 'error').length,
+    [pendingAutoClients],
+  );
+
+  const hasAnyVisibleResult =
+    filteredConnected.length > 0 ||
+    filteredReady.length > 0 ||
+    filteredManual.length > 0 ||
+    (normalizedQuery.length > 0 && filteredMissing.length > 0);
 
   return (
     <div className="prefs-shell" role="dialog" aria-label="EasyTodo 设置中心">
@@ -641,7 +883,7 @@ export function WizardView() {
                   aria-selected={clientsTab === 'scan'}
                   onClick={() => setClientsTab('scan')}
                 >
-                  自动接入
+                  本机工具
                 </button>
                 <button
                   className={`seg-btn ${clientsTab === 'manual' ? 'active' : ''}`}
@@ -678,113 +920,210 @@ export function WizardView() {
           </div>
         </header>
 
-        <div className="prefs-content linear-scroll">
+        <div
+          className={`prefs-content ${nav === 'clients' && clientsTab === 'scan' ? 'is-split' : 'linear-scroll'}`}
+        >
           {nav === 'clients' && clientsTab === 'scan' && (
             <>
-              <div className="clients-toolbar">
-                <div className="clients-summary">
-                  <span
-                    className={`status-dot ${connectedClients.length > 0 ? 'brand' : 'warn'}`}
-                  />
-                  {connectedClients.length > 0 ? (
-                    <span>
-                      已接入 <strong>{connectedClients.length}</strong> / {autoClients.length} 个可一键接入工具
-                    </span>
-                  ) : autoClients.length > 0 ? (
-                    <span>
-                      可一键接入 <strong>{autoClients.length}</strong> 个工具
-                      {manualInstalledClients.length > 0
-                        ? `，另有 ${manualInstalledClients.length} 个支持引导配置`
-                        : ''}
-                    </span>
-                  ) : (
-                    <span>未检测到可自动配置的工具，可使用「手动引导」</span>
+              <div className="clients-head-bar">
+                <div className="clients-search-row">
+                  <div className="clients-search-wrap">
+                    <IconSearch size={13} className="clients-search-ico" />
+                    <input
+                      ref={searchInputRef}
+                      className="clients-search-input"
+                      type="text"
+                      value={searchQuery}
+                      placeholder="搜索工具，如 Pi、Claude、Trae、Kilo…"
+                      aria-label="搜索 AI 工具"
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                    />
+                    {searchQuery ? (
+                      <button
+                        className="clients-search-clear"
+                        type="button"
+                        aria-label="清空搜索"
+                        onClick={() => setSearchQuery('')}
+                      >
+                        <IconClose size={11} />
+                      </button>
+                    ) : (
+                      <span className="clients-search-kbd" aria-hidden="true">
+                        /
+                      </span>
+                    )}
+                  </div>
+
+                  {connectablePendingCount > 0 && (
+                    <button
+                      className="clients-batch-btn"
+                      type="button"
+                      disabled={batchBusy}
+                      onClick={handleConnectAll}
+                    >
+                      <span>{batchBusy ? '写入中…' : '全部开启'}</span>
+                      {!batchBusy && <span className="cnt">{connectablePendingCount}</span>}
+                    </button>
                   )}
-                </div>
-                <div className="clients-actions">
+
                   <button
-                    className="btn btn-ghost"
+                    className={`clients-refresh-btn ${scanning ? 'is-spinning' : ''}`}
                     type="button"
-                    disabled={busy}
+                    disabled={scanning || batchBusy}
                     title="重新扫描 (F5)"
-                    onClick={() => scan(true)}
+                    aria-label="重新扫描"
+                    onClick={() => scan(false)}
                   >
                     <IconRefresh size={13} />
-                    刷新
-                  </button>
-                  <button
-                    className="btn btn-brand"
-                    type="button"
-                    disabled={pendingChecked.length === 0 || busy}
-                    onClick={handleBatchApply}
-                  >
-                    {pendingChecked.length > 0
-                      ? `一键接入 (${pendingChecked.length})`
-                      : '已全部接入'}
                   </button>
                 </div>
+
+                {installedClients.length > 0 && (
+                  <div className="clients-chips" role="tablist" aria-label="按类别筛选">
+                    <button
+                      className={`clients-chip ${categoryFilter === 'all' ? 'active' : ''}`}
+                      type="button"
+                      role="tab"
+                      aria-selected={categoryFilter === 'all'}
+                      onClick={() => setCategoryFilter('all')}
+                    >
+                      <span>全部</span>
+                      <span className="cnt">{installedClients.length}</span>
+                    </button>
+                    {(['cli', 'ide', 'desktop'] as const).map((cat) =>
+                      categoryCounts[cat] > 0 ? (
+                        <button
+                          key={cat}
+                          className={`clients-chip ${categoryFilter === cat ? 'active' : ''}`}
+                          type="button"
+                          role="tab"
+                          aria-selected={categoryFilter === cat}
+                          onClick={() => setCategoryFilter(cat)}
+                        >
+                          <span>{CATEGORY_LABELS[cat]}</span>
+                          <span className="cnt">{categoryCounts[cat]}</span>
+                        </button>
+                      ) : null,
+                    )}
+                  </div>
+                )}
               </div>
 
-              {restartNotice && (
-                <div className="post-connect-banner">
-                  <span className="post-connect-msg">
-                    <IconCheck size={13} />
-                    <span>{restartNotice}</span>
-                  </span>
-                  <button
-                    className="icon-btn"
-                    type="button"
-                    style={{ inlineSize: 20, blockSize: 20 }}
-                    aria-label="关闭提示"
-                    onClick={() => setRestartNotice(null)}
-                  >
-                    <IconClose size={11} />
-                  </button>
+              <div className="clients-scroll linear-scroll scroll-hints">
+                <div className="clients-body">
+                  {!hasAnyVisibleResult ? (
+                    <div className="empty-state">
+                      {normalizedQuery
+                        ? `未找到匹配 “${searchQuery}” 的工具，可切换至「手动引导」使用标准 MCP 配置`
+                        : '未检测到本机 AI 客户端，可切换至「手动引导」'}
+                    </div>
+                  ) : (
+                    <>
+                      {filteredConnected.length > 0 && (
+                        <section className="clients-section" aria-label="已接入工具">
+                          <div className="clients-section-head">
+                            <span className="status-dot brand" />
+                            <span>已接入</span>
+                            <span className="clients-section-num">{filteredConnected.length}</span>
+                          </div>
+                          <div className="clients-card">
+                            {filteredConnected.map(renderAutoRow)}
+                          </div>
+                        </section>
+                      )}
+
+                      {filteredReady.length > 0 && (
+                        <section className="clients-section" aria-label="可一键接入工具">
+                          <div className="clients-section-head">
+                            <span>可一键接入</span>
+                            <span className="clients-section-num">{filteredReady.length}</span>
+                          </div>
+                          <div className="clients-card">
+                            {filteredReady.map(renderAutoRow)}
+                          </div>
+                        </section>
+                      )}
+
+                      {filteredManual.length > 0 && (
+                        <section className="clients-section" aria-label="应用内添加工具">
+                          <div className="clients-section-head">
+                            <span>应用内添加</span>
+                            <span className="clients-section-num">{filteredManual.length}</span>
+                          </div>
+                          <div className="clients-card">
+                            {filteredManual.map((c) => (
+                              <div className="manual-row" key={c.id} title={c.tooltip}>
+                                <div className="manual-row-left">
+                                  <img
+                                    className="client-logo"
+                                    data-mono-dark={
+                                      MONO_DARK_ICONS.has(c.iconKey) ? 'true' : undefined
+                                    }
+                                    data-framed-dark={
+                                      FRAMED_DARK_ICONS.has(c.iconKey) ? 'true' : undefined
+                                    }
+                                    src={`/assets/third-party/${c.iconKey}.svg`}
+                                    alt=""
+                                  />
+                                  <span className="client-name">{c.name}</span>
+                                  <span className="client-hint-inline">
+                                    {MANUAL_SHORT_HINT[c.id] || c.statusDetail || '在客户端内添加'}
+                                  </span>
+                                </div>
+                                <button
+                                  className="btn btn-sm"
+                                  type="button"
+                                  onClick={() => openGuide(c.id === 't3code' ? 't3code' : 'generic')}
+                                >
+                                  配置引导
+                                  <IconArrowRight size={11} />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        </section>
+                      )}
+                    </>
+                  )}
+
+                  {filteredMissing.length > 0 && (
+                    <details
+                      className="missing-disclosure"
+                      open={normalizedQuery.length > 0 || missingOpen}
+                      onToggle={(e) => {
+                        if (!normalizedQuery) {
+                          setMissingOpen(e.currentTarget.open);
+                        }
+                      }}
+                    >
+                      <summary>
+                        <span>
+                          其他支持工具 · 未检测到 ({filteredMissing.length})
+                        </span>
+                      </summary>
+                      <div className="missing-grid">
+                        {filteredMissing.map((c) => (
+                          <button
+                            key={c.id}
+                            className="missing-pill"
+                            type="button"
+                            title={`${c.name}（未检测到本地目录，点击查看手动配置）`}
+                            onClick={() => openGuide(c.id === 't3code' ? 't3code' : 'generic')}
+                          >
+                            <img
+                              data-mono-dark={MONO_DARK_ICONS.has(c.iconKey) ? 'true' : undefined}
+                              data-framed-dark={FRAMED_DARK_ICONS.has(c.iconKey) ? 'true' : undefined}
+                              src={`/assets/third-party/${c.iconKey}.svg`}
+                              alt=""
+                            />
+                            <span>{c.name}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </details>
+                  )}
                 </div>
-              )}
-
-              <div className="client-table-head">
-                <label className="cb-slot" aria-label="全选待接入工具">
-                  <input
-                    key={selectableIds.length > 0 ? 'has-selectable' : 'empty'}
-                    ref={selectAllRef}
-                    className="cb-input"
-                    type="checkbox"
-                    disabled={selectableIds.length === 0}
-                    checked={
-                      selectableIds.length > 0 && checkedCount === selectableIds.length
-                    }
-                    onChange={(e) => handleToggleSelectAll(e.target.checked)}
-                  />
-                </label>
-                <span>工具</span>
-                <span>状态</span>
-                <span className="col-right">操作</span>
               </div>
-
-              {installedClients.length === 0 ? (
-                <div className="empty-state">未检测到本机 AI 客户端，可切换至「手动引导」</div>
-              ) : (
-                installedClients.map(renderClientRow)
-              )}
-
-              {missingClients.length > 0 && (
-                <>
-                  <button
-                    className={`client-group-divider client-group-toggle ${showMissingClients ? 'is-open' : ''}`}
-                    type="button"
-                    aria-expanded={showMissingClients}
-                    onClick={() => setShowMissingClients((v) => !v)}
-                  >
-                    <IconChevronRight size={11} className="group-chev" />
-                    <span>未检测到 ({missingClients.length})</span>
-                    <span className="client-group-hint">
-                      {showMissingClients ? '收起' : '展开查看全部已支持工具'}
-                    </span>
-                  </button>
-                  {showMissingClients && missingClients.map(renderClientRow)}
-                </>
-              )}
             </>
           )}
 
@@ -929,7 +1268,7 @@ export function WizardView() {
                     <div className="step-body">
                       <div className="step-title">打开目标 AI 客户端的 MCP 配置</div>
                       <div className="step-desc">
-                        适用于 Cherry Studio、Cline、Roo Code、自定义路径 Cursor / Windsurf 等任意支持标准 stdio MCP 的工具。
+                        适用于 WorkBuddy、Cherry Studio、通义灵码或自定义路径的任意 stdio MCP 客户端。
                       </div>
                     </div>
                   </div>
@@ -1019,7 +1358,7 @@ export function WizardView() {
                     </button>
                   </div>
                   <div className="step-desc">
-                    注：通过「自动接入」配置的 Claude Code、Codex CLI、Antigravity、Cursor、Windsurf 已自动写入并同步此 Skill，无需手动导出。
+                    注：通过「本机工具」打开开关接入的 Claude Code、Pi Agent、Codex CLI、Trae / Trae CN、Kilo Code 等已自动同步此 Skill，无需手动导出。
                   </div>
                 </div>
               )}
@@ -1098,6 +1437,7 @@ export function WizardView() {
                   className="linear-switch"
                   type="checkbox"
                   role="switch"
+                  {...({ switch: '' } as Record<string, string>)}
                   checked={settings.autoStart}
                   aria-label="开机自动启动"
                   onChange={(e) => patchSettings({ autoStart: e.target.checked })}
@@ -1126,6 +1466,7 @@ export function WizardView() {
                     className="linear-switch"
                     type="checkbox"
                     role="switch"
+                    {...({ switch: '' } as Record<string, string>)}
                     checked={settings.taskbarStripEnabled}
                     aria-label="任务栏待办条"
                     onChange={(e) => patchSettings({ taskbarStripEnabled: e.target.checked })}
@@ -1142,6 +1483,7 @@ export function WizardView() {
                   className="linear-switch"
                   type="checkbox"
                   role="switch"
+                  {...({ switch: '' } as Record<string, string>)}
                   checked={!settings.muted}
                   aria-label="AI 自动变更轻提示"
                   onChange={(e) => patchSettings({ muted: !e.target.checked })}
@@ -1157,6 +1499,7 @@ export function WizardView() {
                   className="linear-switch"
                   type="checkbox"
                   role="switch"
+                  {...({ switch: '' } as Record<string, string>)}
                   checked={settings.autoCheckUpdates}
                   aria-label="自动检查更新"
                   onChange={(e) => patchSettings({ autoCheckUpdates: e.target.checked })}
@@ -1237,6 +1580,9 @@ export function WizardView() {
             <span className={`status-dot ${footerIsError ? 'err' : 'brand'}`} />
             <span>{footerMsg}</span>
           </span>
+          {nav === 'clients' && clientsTab === 'scan' && (
+            <span className="prefs-footer-kbd">Space 开关 · Enter 详情</span>
+          )}
         </footer>
       </main>
     </div>

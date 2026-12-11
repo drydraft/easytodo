@@ -1,5 +1,5 @@
 use crate::error::{CoreError, Result};
-use crate::model::{ClientOperationResult, DetectedClient, IntegrationStatus};
+use crate::model::{ClientCategory, ClientOperationResult, DetectedClient, IntegrationStatus};
 use crate::paths::{atomic_write, backups_dir, resolve_mcp_exe_path};
 use crate::EMBEDDED_SKILL_MD;
 use chrono::Local;
@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use toml_edit::{Array, DocumentMut, Item, Table, Value as TomlValue};
 
 const T3_MCP_SETTINGS: &str = "在 T3 Code 的 Settings → Tools 中添加 EasyTodo MCP";
+const WORKBUDDY_MCP_SETTINGS: &str = "在 WorkBuddy 的 设置 → 连接器 / MCP 中导入标准 JSON 配置";
 const CHERRY_MCP_SETTINGS: &str = "在 Cherry Studio 的 设置 → MCP 服务器 → 从 JSON 导入";
 const LINGMA_MCP_SETTINGS: &str = "在通义灵码 个人设置 → MCP 服务 → 配置文件添加";
 
@@ -65,6 +66,7 @@ struct ClientTarget {
     id: &'static str,
     name: &'static str,
     icon_key: &'static str,
+    category: ClientCategory,
     priority: u8,
     format: ConfigFormat,
     installed: bool,
@@ -208,6 +210,35 @@ pub fn unregister_client_with_env(
     })
 }
 
+pub fn client_config_dir(client_id: &str) -> Result<PathBuf> {
+    let env = ClientEnv::system();
+    client_config_dir_with_env(&env, client_id)
+}
+
+pub fn client_config_dir_with_env(env: &ClientEnv, client_id: &str) -> Result<PathBuf> {
+    let target = build_targets(env)
+        .into_iter()
+        .find(|t| t.id == client_id)
+        .ok_or_else(|| CoreError::NotFound(format!("未知 AI 工具: {client_id}")))?;
+
+    for cfg in &target.config_paths {
+        if let Some(parent) = cfg.parent() {
+            if parent.is_dir() {
+                return Ok(parent.to_path_buf());
+            }
+            if let Some(grand) = parent.parent() {
+                if grand.is_dir() {
+                    return Ok(grand.to_path_buf());
+                }
+            }
+        }
+    }
+    Err(CoreError::NotFound(format!(
+        "尚未找到 {} 的本地配置目录",
+        target.name
+    )))
+}
+
 pub fn standard_mcp_json_snippet() -> String {
     let mcp_path = resolve_mcp_exe_path();
     let doc = json!({
@@ -239,6 +270,7 @@ fn build_targets(env: &ClientEnv) -> Vec<ClientTarget> {
         id: "t3code",
         name: "T3 Code",
         icon_key: "t3code",
+        category: ClientCategory::Desktop,
         priority: 1,
         format: ConfigFormat::Manual(T3_MCP_SETTINGS),
         installed: t3_installed,
@@ -254,6 +286,7 @@ fn build_targets(env: &ClientEnv) -> Vec<ClientTarget> {
         id: "claude",
         name: "Claude Code",
         icon_key: "claude",
+        category: ClientCategory::Cli,
         priority: 2,
         format: std_json.clone(),
         installed: claude_installed,
@@ -269,6 +302,7 @@ fn build_targets(env: &ClientEnv) -> Vec<ClientTarget> {
         id: "codex",
         name: "Codex CLI",
         icon_key: "codex",
+        category: ClientCategory::Cli,
         priority: 3,
         format: ConfigFormat::TomlMcpServers,
         installed: codex_installed,
@@ -276,7 +310,23 @@ fn build_targets(env: &ClientEnv) -> Vec<ClientTarget> {
         skill_files: vec![codex_dir.join("skills").join("easytodo").join("SKILL.md")],
     });
 
-    // 4. Antigravity (standalone profile)
+    // 4. Pi Agent (native MCP + pi-mcp-adapter via ~/.pi/agent/mcp.json)
+    let pi_root = env.home_dir.join(".pi");
+    let pi_agent_dir = pi_root.join("agent");
+    let pi_installed = pi_agent_dir.is_dir() || pi_root.is_dir() || has_cli("pi");
+    targets.push(ClientTarget {
+        id: "pi",
+        name: "Pi Agent",
+        icon_key: "pi",
+        category: ClientCategory::Cli,
+        priority: 4,
+        format: std_json.clone(),
+        installed: pi_installed,
+        config_paths: vec![pi_agent_dir.join("mcp.json")],
+        skill_files: vec![pi_agent_dir.join("skills").join("easytodo").join("SKILL.md")],
+    });
+
+    // 5. Antigravity (standalone profile)
     let gemini_dir = env.home_dir.join(".gemini");
     let agy_cfg_dir = gemini_dir.join("config");
     let agy_cfg = agy_cfg_dir.join("mcp_config.json");
@@ -285,42 +335,45 @@ fn build_targets(env: &ClientEnv) -> Vec<ClientTarget> {
         id: "antigravity",
         name: "Antigravity（独立）",
         icon_key: "antigravity",
-        priority: 4,
+        category: ClientCategory::Ide,
+        priority: 5,
         format: std_json.clone(),
         installed: agy_installed,
         config_paths: vec![agy_cfg],
         skill_files: vec![agy_cfg_dir.join("skills").join("easytodo").join("SKILL.md")],
     });
 
-    // 5. Gemini CLI (Google official CLI)
+    // 6. Gemini CLI (Google official CLI)
     let gemini_cli_cfg = gemini_dir.join("settings.json");
     let gemini_cli_installed = gemini_cli_cfg.exists() || has_cli("gemini");
     targets.push(ClientTarget {
         id: "gemini_cli",
         name: "Gemini CLI",
         icon_key: "gemini",
-        priority: 5,
+        category: ClientCategory::Cli,
+        priority: 6,
         format: std_json.clone(),
         installed: gemini_cli_installed,
         config_paths: vec![gemini_cli_cfg],
         skill_files: vec![gemini_dir.join("skills").join("easytodo").join("SKILL.md")],
     });
 
-    // 6. OpenCode
+    // 7. OpenCode
     let opencode_dir = env.home_dir.join(".config").join("opencode");
     let opencode_installed = opencode_dir.is_dir() || has_cli("opencode");
     targets.push(ClientTarget {
         id: "opencode",
         name: "OpenCode",
         icon_key: "opencode",
-        priority: 6,
+        category: ClientCategory::Cli,
+        priority: 7,
         format: ConfigFormat::JsonOpenCodeMcp,
         installed: opencode_installed,
         config_paths: vec![opencode_dir.join("opencode.json")],
         skill_files: vec![opencode_dir.join("skills").join("easytodo").join("SKILL.md")],
     });
 
-    // 7. Claude Desktop
+    // 8. Claude Desktop
     let claude_desktop_dir = env.appdata_dir.join("Claude");
     let claude_desktop_cfg = claude_desktop_dir.join("claude_desktop_config.json");
     let claude_desktop_installed = claude_desktop_dir.is_dir() || claude_desktop_cfg.exists();
@@ -328,7 +381,8 @@ fn build_targets(env: &ClientEnv) -> Vec<ClientTarget> {
         id: "claude_desktop",
         name: "Claude Desktop",
         icon_key: "claude",
-        priority: 7,
+        category: ClientCategory::Desktop,
+        priority: 8,
         format: std_json.clone(),
         installed: claude_desktop_installed,
         config_paths: vec![claude_desktop_cfg],
@@ -339,34 +393,43 @@ fn build_targets(env: &ClientEnv) -> Vec<ClientTarget> {
     // Popular Domestic AI IDEs, CLIs & Desktop Clients (国内热门)
     // =====================================================
 
-    // 8. Trae / Trae CN (ByteDance) — auto-syncs all installed Trae AppData variants
-    let trae_variants = [
-        env.appdata_dir.join("Trae"),
-        env.appdata_dir.join("Trae CN"),
-        env.appdata_dir.join("TRAE SOLO CN"),
-    ];
+    // 9. Trae / Trae CN (ByteDance) — auto-syncs all installed Trae AppData & skill variants
+    let trae_global_appdata = env.appdata_dir.join("Trae");
+    let trae_cn_appdata = env.appdata_dir.join("Trae CN");
+    let trae_solo_cn_appdata = env.appdata_dir.join("TRAE SOLO CN");
+    let trae_variants = [&trae_global_appdata, &trae_cn_appdata, &trae_solo_cn_appdata];
     let mut trae_cfgs: Vec<PathBuf> = trae_variants
         .iter()
         .filter(|d| d.is_dir())
         .map(|d| d.join("User").join("mcp.json"))
         .collect();
     let trae_home = env.home_dir.join(".trae");
-    let trae_installed = !trae_cfgs.is_empty() || trae_home.is_dir() || has_cli("trae");
+    let trae_cn_home = env.home_dir.join(".trae-cn");
+    let trae_installed =
+        !trae_cfgs.is_empty() || trae_home.is_dir() || trae_cn_home.is_dir() || has_cli("trae");
     if trae_cfgs.is_empty() {
-        trae_cfgs.push(env.appdata_dir.join("Trae CN").join("User").join("mcp.json"));
+        trae_cfgs.push(trae_cn_appdata.join("User").join("mcp.json"));
+    }
+    let mut trae_skills = Vec::new();
+    if trae_cn_home.is_dir() || trae_cn_appdata.is_dir() || trae_solo_cn_appdata.is_dir() {
+        trae_skills.push(trae_cn_home.join("skills").join("easytodo").join("SKILL.md"));
+    }
+    if trae_home.is_dir() || trae_global_appdata.is_dir() || trae_skills.is_empty() {
+        trae_skills.push(trae_home.join("skills").join("easytodo").join("SKILL.md"));
     }
     targets.push(ClientTarget {
         id: "trae",
         name: "Trae / Trae CN",
         icon_key: "trae",
+        category: ClientCategory::Ide,
         priority: 10,
         format: std_json.clone(),
         installed: trae_installed,
         config_paths: trae_cfgs,
-        skill_files: vec![trae_home.join("skills").join("easytodo").join("SKILL.md")],
+        skill_files: trae_skills,
     });
 
-    // 9. Qoder (Alibaba AI IDE / CLI)
+    // 10. Qoder (Alibaba AI IDE / CLI)
     let qoder_dir = env.home_dir.join(".qoder");
     let qoder_appdata = env.appdata_dir.join("Qoder");
     let qoder_mcp = qoder_dir.join("mcp.json");
@@ -380,6 +443,7 @@ fn build_targets(env: &ClientEnv) -> Vec<ClientTarget> {
         id: "qoder",
         name: "Qoder（阿里）",
         icon_key: "qoder",
+        category: ClientCategory::Ide,
         priority: 11,
         format: std_json.clone(),
         installed: qoder_installed,
@@ -387,7 +451,7 @@ fn build_targets(env: &ClientEnv) -> Vec<ClientTarget> {
         skill_files: vec![qoder_dir.join("skills").join("easytodo").join("SKILL.md")],
     });
 
-    // 10. CodeBuddy (Tencent IDE / CLI)
+    // 11. CodeBuddy (Tencent IDE / CLI)
     let codebuddy_dir = env.home_dir.join(".codebuddy");
     let codebuddy_appdata = env.appdata_dir.join("CodeBuddy");
     let codebuddy_installed =
@@ -396,6 +460,7 @@ fn build_targets(env: &ClientEnv) -> Vec<ClientTarget> {
         id: "codebuddy",
         name: "CodeBuddy（腾讯）",
         icon_key: "codebuddy",
+        category: ClientCategory::Ide,
         priority: 12,
         format: ConfigFormat::JsonMcpServers {
             root_key: "mcpServers",
@@ -406,21 +471,39 @@ fn build_targets(env: &ClientEnv) -> Vec<ClientTarget> {
         skill_files: vec![codebuddy_dir.join("skills").join("easytodo").join("SKILL.md")],
     });
 
-    // 11. Qwen Code CLI (Alibaba)
+    // 12. WorkBuddy (Tencent AI Workstation — GUI connector/MCP import)
+    let workbuddy_installed = env.home_dir.join(".workbuddy").is_dir()
+        || env.home_dir.join(".workbuddy-ai").is_dir()
+        || env.appdata_dir.join("WorkBuddy").is_dir()
+        || env.appdata_dir.join("WorkBuddy AI").is_dir();
+    targets.push(ClientTarget {
+        id: "workbuddy",
+        name: "WorkBuddy（腾讯）",
+        icon_key: "workbuddy",
+        category: ClientCategory::Desktop,
+        priority: 13,
+        format: ConfigFormat::Manual(WORKBUDDY_MCP_SETTINGS),
+        installed: workbuddy_installed,
+        config_paths: vec![],
+        skill_files: vec![],
+    });
+
+    // 13. Qwen Code CLI (Alibaba)
     let qwen_dir = env.home_dir.join(".qwen");
     let qwen_installed = qwen_dir.is_dir() || has_cli("qwen");
     targets.push(ClientTarget {
         id: "qwen_code",
         name: "Qwen Code CLI",
         icon_key: "qwen",
-        priority: 13,
+        category: ClientCategory::Cli,
+        priority: 14,
         format: std_json.clone(),
         installed: qwen_installed,
         config_paths: vec![qwen_dir.join("settings.json")],
         skill_files: vec![qwen_dir.join("skills").join("easytodo").join("SKILL.md")],
     });
 
-    // 12. Kimi Code CLI (Moonshot AI) — supports ~/.kimi-code (modern) and ~/.kimi (legacy)
+    // 14. Kimi Code CLI (Moonshot AI) — supports ~/.kimi-code (modern) and ~/.kimi (legacy)
     let kimi_code_dir = env.home_dir.join(".kimi-code");
     let kimi_legacy_dir = env.home_dir.join(".kimi");
     let kimi_active_dir = if kimi_code_dir.is_dir() || !kimi_legacy_dir.is_dir() {
@@ -433,7 +516,8 @@ fn build_targets(env: &ClientEnv) -> Vec<ClientTarget> {
         id: "kimi_cli",
         name: "Kimi Code CLI",
         icon_key: "kimi",
-        priority: 14,
+        category: ClientCategory::Cli,
+        priority: 15,
         format: std_json.clone(),
         installed: kimi_installed,
         config_paths: vec![kimi_active_dir.join("mcp.json")],
@@ -443,21 +527,22 @@ fn build_targets(env: &ClientEnv) -> Vec<ClientTarget> {
             .join("SKILL.md")],
     });
 
-    // 13. iFlow CLI (心流)
+    // 15. iFlow CLI (心流)
     let iflow_dir = env.home_dir.join(".iflow");
     let iflow_installed = iflow_dir.is_dir() || has_cli("iflow");
     targets.push(ClientTarget {
         id: "iflow",
         name: "iFlow CLI（心流）",
         icon_key: "iflow",
-        priority: 15,
+        category: ClientCategory::Cli,
+        priority: 16,
         format: std_json.clone(),
         installed: iflow_installed,
         config_paths: vec![iflow_dir.join("settings.json")],
         skill_files: vec![iflow_dir.join("skills").join("easytodo").join("SKILL.md")],
     });
 
-    // 14. Baidu Comate (文心快码)
+    // 16. Baidu Comate (文心快码)
     let comate_dir = env.home_dir.join(".comate");
     let comate_appdata = env.appdata_dir.join("Comate");
     let comate_installed = comate_dir.is_dir() || comate_appdata.is_dir() || has_cli("comate");
@@ -465,34 +550,37 @@ fn build_targets(env: &ClientEnv) -> Vec<ClientTarget> {
         id: "comate",
         name: "文心快码 Comate",
         icon_key: "comate",
-        priority: 16,
+        category: ClientCategory::Ide,
+        priority: 17,
         format: std_json.clone(),
         installed: comate_installed,
         config_paths: vec![comate_dir.join("mcp.json")],
         skill_files: vec![],
     });
 
-    // 15. Cherry Studio (GUI JSON import)
+    // 17. Cherry Studio (GUI JSON import)
     let cherry_installed =
         env.appdata_dir.join("CherryStudio").is_dir() || env.home_dir.join(".cherrystudio").is_dir();
     targets.push(ClientTarget {
         id: "cherry_studio",
         name: "Cherry Studio",
         icon_key: "cherrystudio",
-        priority: 17,
+        category: ClientCategory::Desktop,
+        priority: 18,
         format: ConfigFormat::Manual(CHERRY_MCP_SETTINGS),
         installed: cherry_installed,
         config_paths: vec![],
         skill_files: vec![],
     });
 
-    // 16. Lingma (通义灵码, GUI JSON import)
+    // 18. Lingma (通义灵码, GUI JSON import)
     let lingma_installed = env.home_dir.join(".lingma").is_dir();
     targets.push(ClientTarget {
         id: "lingma",
         name: "通义灵码 Lingma",
         icon_key: "lingma",
-        priority: 18,
+        category: ClientCategory::Ide,
+        priority: 19,
         format: ConfigFormat::Manual(LINGMA_MCP_SETTINGS),
         installed: lingma_installed,
         config_paths: vec![],
@@ -503,7 +591,7 @@ fn build_targets(env: &ClientEnv) -> Vec<ClientTarget> {
     // Popular Global AI IDEs, Extensions & Terminal Agents (国外热门)
     // =====================================================
 
-    // 17. Cursor
+    // 19. Cursor
     let cursor_dir = env.home_dir.join(".cursor");
     let cursor_prog = env.local_appdata_dir.join("Programs").join("cursor");
     let cursor_installed = cursor_dir.is_dir() || cursor_prog.is_dir() || has_cli("cursor");
@@ -511,6 +599,7 @@ fn build_targets(env: &ClientEnv) -> Vec<ClientTarget> {
         id: "cursor",
         name: "Cursor",
         icon_key: "cursor",
+        category: ClientCategory::Ide,
         priority: 20,
         format: std_json.clone(),
         installed: cursor_installed,
@@ -518,7 +607,7 @@ fn build_targets(env: &ClientEnv) -> Vec<ClientTarget> {
         skill_files: vec![cursor_dir.join("skills").join("easytodo").join("SKILL.md")],
     });
 
-    // 18. Windsurf
+    // 20. Windsurf
     let windsurf_dir = env.home_dir.join(".codeium").join("windsurf");
     let windsurf_prog = env.local_appdata_dir.join("Programs").join("Windsurf");
     let windsurf_installed = windsurf_dir.is_dir() || windsurf_prog.is_dir();
@@ -526,6 +615,7 @@ fn build_targets(env: &ClientEnv) -> Vec<ClientTarget> {
         id: "windsurf",
         name: "Windsurf",
         icon_key: "windsurf",
+        category: ClientCategory::Ide,
         priority: 21,
         format: std_json.clone(),
         installed: windsurf_installed,
@@ -533,7 +623,7 @@ fn build_targets(env: &ClientEnv) -> Vec<ClientTarget> {
         skill_files: vec![windsurf_dir.join("skills").join("easytodo").join("SKILL.md")],
     });
 
-    // 19. Kiro (AWS AI IDE)
+    // 21. Kiro (AWS AI IDE)
     let kiro_dir = env.home_dir.join(".kiro");
     let kiro_prog = env.local_appdata_dir.join("Programs").join("Kiro");
     let kiro_installed = kiro_dir.is_dir() || kiro_prog.is_dir() || has_cli("kiro");
@@ -541,6 +631,7 @@ fn build_targets(env: &ClientEnv) -> Vec<ClientTarget> {
         id: "kiro",
         name: "Kiro (AWS)",
         icon_key: "kiro",
+        category: ClientCategory::Ide,
         priority: 22,
         format: std_json.clone(),
         installed: kiro_installed,
@@ -548,13 +639,14 @@ fn build_targets(env: &ClientEnv) -> Vec<ClientTarget> {
         skill_files: vec![],
     });
 
-    // 20. GitHub Copilot CLI
+    // 22. GitHub Copilot CLI
     let copilot_dir = env.home_dir.join(".copilot");
     let copilot_installed = copilot_dir.is_dir() || has_cli("copilot");
     targets.push(ClientTarget {
         id: "copilot_cli",
         name: "GitHub Copilot CLI",
         icon_key: "copilot",
+        category: ClientCategory::Cli,
         priority: 23,
         format: ConfigFormat::JsonCopilotCli,
         installed: copilot_installed,
@@ -562,7 +654,7 @@ fn build_targets(env: &ClientEnv) -> Vec<ClientTarget> {
         skill_files: vec![],
     });
 
-    // 21. Cline (VS Code extension)
+    // 23. Cline (VS Code extension)
     let vscode_user = env.appdata_dir.join("Code").join("User");
     let cline_storage = vscode_user
         .join("globalStorage")
@@ -572,6 +664,7 @@ fn build_targets(env: &ClientEnv) -> Vec<ClientTarget> {
         id: "cline",
         name: "Cline (VS Code)",
         icon_key: "cline",
+        category: ClientCategory::Ide,
         priority: 24,
         format: std_json.clone(),
         installed: cline_installed,
@@ -579,7 +672,7 @@ fn build_targets(env: &ClientEnv) -> Vec<ClientTarget> {
         skill_files: vec![],
     });
 
-    // 22. Roo Code (VS Code extension)
+    // 24. Roo Code (VS Code extension)
     let roo_storage = vscode_user
         .join("globalStorage")
         .join("rooveterinaryinc.roo-cline");
@@ -594,6 +687,7 @@ fn build_targets(env: &ClientEnv) -> Vec<ClientTarget> {
         id: "roo_code",
         name: "Roo Code (VS Code)",
         icon_key: "roocode",
+        category: ClientCategory::Ide,
         priority: 25,
         format: std_json.clone(),
         installed: roo_installed,
@@ -601,14 +695,49 @@ fn build_targets(env: &ClientEnv) -> Vec<ClientTarget> {
         skill_files: vec![],
     });
 
-    // 23. Zed Editor
+    // 25. Kilo Code (supports v7+ ~/.config/kilo/kilo.json and legacy VS Code globalStorage)
+    let kilo_modern_dir = env.home_dir.join(".config").join("kilo");
+    let kilo_legacy_storage = vscode_user
+        .join("globalStorage")
+        .join("kilocode.kilo-code");
+    let kilo_installed =
+        kilo_modern_dir.is_dir() || kilo_legacy_storage.is_dir() || has_cli("kilo");
+    let kilo_use_modern =
+        kilo_modern_dir.is_dir() || has_cli("kilo") || !kilo_legacy_storage.is_dir();
+    let (kilo_format, kilo_cfg_paths, kilo_skills) = if kilo_use_modern {
+        (
+            ConfigFormat::JsonOpenCodeMcp,
+            vec![kilo_modern_dir.join("kilo.json")],
+            vec![kilo_modern_dir.join("skills").join("easytodo").join("SKILL.md")],
+        )
+    } else {
+        (
+            std_json.clone(),
+            vec![kilo_legacy_storage.join("settings").join("mcp_settings.json")],
+            vec![],
+        )
+    };
+    targets.push(ClientTarget {
+        id: "kilo_code",
+        name: "Kilo Code",
+        icon_key: "kilocode",
+        category: ClientCategory::Ide,
+        priority: 26,
+        format: kilo_format,
+        installed: kilo_installed,
+        config_paths: kilo_cfg_paths,
+        skill_files: kilo_skills,
+    });
+
+    // 26. Zed Editor
     let zed_dir = env.appdata_dir.join("Zed");
     let zed_installed = zed_dir.is_dir() || has_cli("zed");
     targets.push(ClientTarget {
         id: "zed",
         name: "Zed",
         icon_key: "zed",
-        priority: 26,
+        category: ClientCategory::Ide,
+        priority: 27,
         format: ConfigFormat::JsonMcpServers {
             root_key: "context_servers",
             include_stdio_type: false,
@@ -618,28 +747,30 @@ fn build_targets(env: &ClientEnv) -> Vec<ClientTarget> {
         skill_files: vec![],
     });
 
-    // 24. Factory Droid CLI
+    // 27. Factory Droid CLI
     let factory_dir = env.home_dir.join(".factory");
     let factory_installed = factory_dir.is_dir() || has_cli("droid");
     targets.push(ClientTarget {
         id: "droid",
         name: "Factory Droid CLI",
         icon_key: "droid",
-        priority: 27,
+        category: ClientCategory::Cli,
+        priority: 28,
         format: std_json,
         installed: factory_installed,
         config_paths: vec![factory_dir.join("mcp.json")],
         skill_files: vec![factory_dir.join("skills").join("easytodo").join("SKILL.md")],
     });
 
-    // 25. Amp (Sourcegraph)
+    // 28. Amp (Sourcegraph)
     let amp_dir = env.home_dir.join(".config").join("amp");
     let amp_installed = amp_dir.is_dir() || has_cli("amp");
     targets.push(ClientTarget {
         id: "amp",
         name: "Amp (Sourcegraph)",
         icon_key: "amp",
-        priority: 28,
+        category: ClientCategory::Cli,
+        priority: 29,
         format: ConfigFormat::JsonMcpServers {
             root_key: "amp.mcpServers",
             include_stdio_type: false,
@@ -649,13 +780,14 @@ fn build_targets(env: &ClientEnv) -> Vec<ClientTarget> {
         skill_files: vec![],
     });
 
-    // 26. VS Code (Native Copilot MCP)
+    // 29. VS Code (Native Copilot MCP)
     let vscode_installed = vscode_user.is_dir() || has_cli("code");
     targets.push(ClientTarget {
         id: "vscode",
         name: "VS Code",
         icon_key: "vscode",
-        priority: 29,
+        category: ClientCategory::Ide,
+        priority: 30,
         format: ConfigFormat::JsonMcpServers {
             root_key: "servers",
             include_stdio_type: true,
@@ -675,26 +807,34 @@ fn evaluate_target(target: ClientTarget, expected_mcp: &Path) -> DetectedClient 
                 id: target.id.into(),
                 name: target.name.into(),
                 icon_key: target.icon_key.into(),
+                category: target.category,
                 version: None,
                 installed: true,
                 connected: false,
                 status: IntegrationStatus::Manual,
                 status_detail: Some(hint.into()),
                 config_path: None,
+                config_paths: vec![],
                 skill_path: None,
+                skill_paths: vec![],
                 tooltip: hint.into(),
             };
         }
     }
 
-    let first_cfg = target
+    let config_paths_str: Vec<String> = target
         .config_paths
-        .first()
-        .map(|p| p.to_string_lossy().to_string());
-    let first_skill = target
+        .iter()
+        .map(|p| p.to_string_lossy().to_string())
+        .collect();
+    let skill_paths_str: Vec<String> = target
         .skill_files
-        .first()
-        .map(|p| p.to_string_lossy().to_string());
+        .iter()
+        .map(|p| p.to_string_lossy().to_string())
+        .collect();
+
+    let first_cfg = config_paths_str.first().cloned();
+    let first_skill = skill_paths_str.first().cloned();
 
     let tooltip = match (&first_cfg, &first_skill) {
         (Some(c), Some(s)) => format!("配置: {c}\nSkill: {s}"),
@@ -707,13 +847,16 @@ fn evaluate_target(target: ClientTarget, expected_mcp: &Path) -> DetectedClient 
             id: target.id.into(),
             name: target.name.into(),
             icon_key: target.icon_key.into(),
+            category: target.category,
             version: None,
             installed: false,
             connected: false,
             status: IntegrationStatus::NotInstalled,
             status_detail: None,
             config_path: first_cfg,
+            config_paths: config_paths_str,
             skill_path: first_skill,
+            skill_paths: skill_paths_str,
             tooltip: "未检测到本地安装目录".into(),
         };
     }
@@ -780,13 +923,16 @@ fn evaluate_target(target: ClientTarget, expected_mcp: &Path) -> DetectedClient 
         id: target.id.into(),
         name: target.name.into(),
         icon_key: target.icon_key.into(),
+        category: target.category,
         version: None,
         installed: true,
         connected,
         status,
         status_detail,
         config_path: first_cfg,
+        config_paths: config_paths_str,
         skill_path: first_skill,
+        skill_paths: skill_paths_str,
         tooltip,
     }
 }
@@ -1330,5 +1476,111 @@ mod tests {
         )
         .unwrap();
         assert!(oc_after["mcp"].get("easytodo").is_none());
+    }
+
+    #[test]
+    fn pi_agent_kilo_code_workbuddy_and_trae_cn_skills_roundtrip() {
+        let dir = tempdir().unwrap();
+        let home = dir.path().join("home");
+        let appdata = dir.path().join("appdata");
+        let local = dir.path().join("local");
+        let backups = dir.path().join("backups");
+
+        // Pi Agent, modern Kilo Code, WorkBuddy, and Trae CN
+        fs::create_dir_all(home.join(".pi").join("agent")).unwrap();
+        fs::create_dir_all(home.join(".config").join("kilo")).unwrap();
+        fs::create_dir_all(home.join(".workbuddy")).unwrap();
+        fs::create_dir_all(appdata.join("Trae CN").join("User")).unwrap();
+        fs::create_dir_all(home.join(".trae-cn")).unwrap();
+
+        let env = ClientEnv {
+            home_dir: home.clone(),
+            appdata_dir: appdata.clone(),
+            local_appdata_dir: local.clone(),
+            backups_dir: backups.clone(),
+            check_path_cli: false,
+        };
+        let mcp = local.join("EasyTodo").join("easytodo-mcp.exe");
+
+        // Register Pi, modern Kilo Code, and Trae CN
+        for id in ["pi", "kilo_code", "trae"] {
+            let res = register_client_with_env(&env, id, &mcp).unwrap();
+            assert!(res.ok, "failed registering {id}");
+        }
+
+        // Pi Agent mcp.json + skill
+        let pi_json: Value = serde_json::from_str(
+            &fs::read_to_string(home.join(".pi/agent/mcp.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            pi_json["mcpServers"]["easytodo"]["command"],
+            mcp.to_string_lossy().as_ref()
+        );
+        assert!(home.join(".pi/agent/skills/easytodo/SKILL.md").exists());
+        assert_eq!(
+            client_config_dir_with_env(&env, "pi").unwrap(),
+            home.join(".pi").join("agent")
+        );
+
+        // Modern Kilo Code kilo.json (OpenCode schema) + skill
+        let kilo_json: Value = serde_json::from_str(
+            &fs::read_to_string(home.join(".config/kilo/kilo.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(kilo_json["mcp"]["easytodo"]["type"], "local");
+        assert_eq!(kilo_json["mcp"]["easytodo"]["enabled"], true);
+        assert_eq!(
+            kilo_json["mcp"]["easytodo"]["command"][0],
+            mcp.to_string_lossy().as_ref()
+        );
+        assert!(home.join(".config/kilo/skills/easytodo/SKILL.md").exists());
+
+        // Trae CN synced skill to ~/.trae-cn/skills/easytodo/SKILL.md
+        assert!(home.join(".trae-cn/skills/easytodo/SKILL.md").exists());
+
+        // Scan verifies Connected states & WorkBuddy Manual state
+        let scanned = scan_clients_with_env(&env, &mcp);
+        for id in ["pi", "kilo_code", "trae"] {
+            let c = scanned.iter().find(|x| x.id == id).unwrap();
+            assert_eq!(c.status, IntegrationStatus::Connected, "{id} should be connected");
+        }
+        let wb = scanned.iter().find(|x| x.id == "workbuddy").unwrap();
+        assert!(wb.installed);
+        assert_eq!(wb.status, IntegrationStatus::Manual);
+        assert_eq!(wb.category, ClientCategory::Desktop);
+
+        // Unregister Pi cleanly removes entry & skill
+        unregister_client_with_env(&env, "pi").unwrap();
+        let pi_after: Value = serde_json::from_str(
+            &fs::read_to_string(home.join(".pi/agent/mcp.json")).unwrap(),
+        )
+        .unwrap();
+        assert!(pi_after["mcpServers"].get("easytodo").is_none());
+        assert!(!home.join(".pi/agent/skills/easytodo/SKILL.md").exists());
+
+        // Legacy Kilo Code fallback (when ~/.config/kilo does not exist)
+        let dir2 = tempdir().unwrap();
+        let home2 = dir2.path().join("home");
+        let appdata2 = dir2.path().join("appdata");
+        let legacy_kilo = appdata2
+            .join("Code/User/globalStorage/kilocode.kilo-code");
+        fs::create_dir_all(&legacy_kilo).unwrap();
+        let env2 = ClientEnv {
+            home_dir: home2,
+            appdata_dir: appdata2,
+            local_appdata_dir: dir2.path().join("local"),
+            backups_dir: dir2.path().join("backups"),
+            check_path_cli: false,
+        };
+        register_client_with_env(&env2, "kilo_code", &mcp).unwrap();
+        let legacy_json: Value = serde_json::from_str(
+            &fs::read_to_string(legacy_kilo.join("settings/mcp_settings.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            legacy_json["mcpServers"]["easytodo"]["command"],
+            mcp.to_string_lossy().as_ref()
+        );
     }
 }

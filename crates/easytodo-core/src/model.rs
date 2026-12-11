@@ -256,19 +256,30 @@ pub enum IntegrationStatus {
     Error,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClientCategory {
+    Cli,
+    Ide,
+    Desktop,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DetectedClient {
     pub id: String,
     pub name: String,
     pub icon_key: String,
+    pub category: ClientCategory,
     pub version: Option<String>,
     pub installed: bool,
     pub connected: bool,
     pub status: IntegrationStatus,
     pub status_detail: Option<String>,
     pub config_path: Option<String>,
+    pub config_paths: Vec<String>,
     pub skill_path: Option<String>,
+    pub skill_paths: Vec<String>,
     pub tooltip: String,
 }
 

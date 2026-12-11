@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
+  <title>Kilo Code</title>
+  <rect x="2" y="2" width="20" height="20" rx="5.5" fill="#18181B"/>
+  <path d="M8.5 7.2V16.8M8.5 12.2L15.4 7.2M11.3 10.2L15.7 16.8" stroke="#F8F675" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

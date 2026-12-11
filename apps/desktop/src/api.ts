@@ -80,6 +80,8 @@ export const api = {
     invoke<ClientOperationResult[]>('register_ai_clients_batch', { clientIds }),
   unregisterAiClient: (clientId: string) =>
     invoke<ClientOperationResult>('unregister_ai_client', { clientId }),
+  openClientConfigDir: (clientId: string) =>
+    invoke<void>('open_client_config_dir', { clientId }),
   getManualMcpJson: () => invoke<string>('get_manual_mcp_json'),
 
   getCachedUpdate: () => invoke<UpdateInfo | null>('get_cached_update'),
