@@ -49,7 +49,7 @@ function App() {
     };
     const onContextMenu = (ev: MouseEvent) => {
       const target = ev.target as HTMLElement | null;
-      if (target?.closest('input, textarea, [contenteditable="true"], .code-box')) {
+      if (target?.closest('input, textarea, [contenteditable="true"], pre, .code-box, .code-card, .kv-val')) {
         return;
       }
       ev.preventDefault();

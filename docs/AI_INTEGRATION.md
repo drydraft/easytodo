@@ -68,20 +68,36 @@ register(mcp_exe_path, skill_src_dir) -> Result (先备份原配置 -> 结构化
 unregister() -> Result (安全移除 easytodo 节点与 Skill 目录，不动其他配置)
 ```
 
-### 3.1 首批支持的目标工具清单（Windows）
+### 3.1 支持的目标工具清单（Windows · 共 26 款国内外主流 AI Harness）
 
-> 注：实际研发 Phase 4 前将对每款工具在本机及官方文档中的最新配置路径做逐一实机核验，以下为首批覆盖范围与标准结构：
-
-| AI 工具 | 检测方式（候选） | MCP 注册方式 | Skill 安装方式 |
-| :--- | :--- | :--- | :--- |
-| **T3 Code** | 检测 `%USERPROFILE%\.t3\` 或 `t3` 命令 | 在 T3 Code 的 **Settings → Tools** 里添加环境级 MCP | 从 EasyTodo 导出，再按实际使用的 Harness 安装 |
-| **Claude Code** | 检测 `claude` 命令或 `%USERPROFILE%\.claude.json` / `%USERPROFILE%\.claude\` | 结构化合并写入 `%USERPROFILE%\.claude.json` 的 `mcpServers.easytodo` | 安装至 `%USERPROFILE%\.claude\skills\easytodo\SKILL.md` |
-| **Claude Desktop** | 检测 `%AppData%\Claude\` | 结构化合并写入 `%AppData%\Claude\claude_desktop_config.json` | 复用 Claude 全局 skills / MCP Instructions |
-| **Codex CLI / App** | 检测 `codex` 命令或 `%USERPROFILE%\.codex\` | 保留注释地安全写入 `%USERPROFILE%\.codex\config.toml` 的 `[mcp_servers.easytodo]` | 安装至 `%USERPROFILE%\.codex\skills\easytodo\SKILL.md` |
-| **Antigravity（独立）** | 检测 `%USERPROFILE%\.gemini\` 或 `agy` 命令 | 合并写入 `%USERPROFILE%\.gemini\config\mcp_config.json` | 安装至 `%USERPROFILE%\.gemini\config\skills\easytodo\SKILL.md` |
-| **Cursor** | 检测 `%USERPROFILE%\.cursor\` 或 Cursor 安装目录 | 结构化合并写入 `%USERPROFILE%\.cursor\mcp.json` | 安装至 `%USERPROFILE%\.cursor\skills\easytodo\SKILL.md`（按版本适配 rules/skills） |
-| **Windsurf** | 检测 `%USERPROFILE%\.codeium\windsurf\` | 结构化合并写入 `%USERPROFILE%\.codeium\windsurf\mcp_config.json` | 安装至 Windsurf 全局 rules/skills 目录 |
-| **VS Code (Copilot / Cline)** | 检测 `%AppData%\Code\User\` 及插件目录 | 结构化合并写入 `%AppData%\Code\User\mcp.json`（及可选 Cline MCP 配置） | 导出/复制到 VS Code / Copilot 提示指令目录 |
+| 分类 | AI 工具 | 检测方式 | MCP 配置路径与格式 | 配套 Skill 同步 |
+| :--- | :--- | :--- | :--- | :--- |
+| **编排/CLI** | **T3 Code** | `%USERPROFILE%\.t3\` 或 `t3` | 客户端内 **Settings → Tools** 添加（手动引导） | 导出/复制 `SKILL.md` |
+| **国外主流** | **Claude Code** | `%USERPROFILE%\.claude\` / `.claude.json` / `claude` | `%USERPROFILE%\.claude.json`（`mcpServers`） | `%USERPROFILE%\.claude\skills\easytodo\SKILL.md` |
+| **国外主流** | **Claude Desktop** | `%AppData%\Claude\` | `%AppData%\Claude\claude_desktop_config.json`（`mcpServers`） | 复用 MCP Instructions |
+| **国外主流** | **Codex CLI** | `%USERPROFILE%\.codex\` 或 `codex` | `%USERPROFILE%\.codex\config.toml`（`[mcp_servers.easytodo]`） | `%USERPROFILE%\.codex\skills\easytodo\SKILL.md` |
+| **国外主流** | **Antigravity（独立）** | `%USERPROFILE%\.gemini\config\` 或 `agy` | `%USERPROFILE%\.gemini\config\mcp_config.json`（`mcpServers`） | `%USERPROFILE%\.gemini\config\skills\easytodo\SKILL.md` |
+| **国外主流** | **Gemini CLI** | `%USERPROFILE%\.gemini\settings.json` 或 `gemini` | `%USERPROFILE%\.gemini\settings.json`（`mcpServers`） | `%USERPROFILE%\.gemini\skills\easytodo\SKILL.md` |
+| **国外主流** | **OpenCode** | `%USERPROFILE%\.config\opencode\` 或 `opencode` | `%USERPROFILE%\.config\opencode\opencode.json`（`mcp.easytodo`） | `%USERPROFILE%\.config\opencode\skills\easytodo\SKILL.md` |
+| **国外主流** | **Cursor** | `%USERPROFILE%\.cursor\` / 安装目录 / `cursor` | `%USERPROFILE%\.cursor\mcp.json`（`mcpServers`） | `%USERPROFILE%\.cursor\skills\easytodo\SKILL.md` |
+| **国外主流** | **Windsurf** | `%USERPROFILE%\.codeium\windsurf\` / 安装目录 | `%USERPROFILE%\.codeium\windsurf\mcp_config.json`（`mcpServers`） | `%USERPROFILE%\.codeium\windsurf\skills\easytodo\SKILL.md` |
+| **国外主流** | **Kiro (AWS)** | `%USERPROFILE%\.kiro\` / 安装目录 / `kiro` | `%USERPROFILE%\.kiro\settings\mcp.json`（`mcpServers`） | — |
+| **国外主流** | **GitHub Copilot CLI** | `%USERPROFILE%\.copilot\` 或 `copilot` | `%USERPROFILE%\.copilot\mcp-config.json`（`type:"local"`, `tools:["*"]`） | — |
+| **国外主流** | **VS Code** | `%AppData%\Code\User\` 或 `code` | `%AppData%\Code\User\mcp.json`（`servers`, `type:"stdio"`） | — |
+| **国外主流** | **Cline (VS Code)** | `globalStorage\saoudrizwan.claude-dev\` | `settings\cline_mcp_settings.json`（`mcpServers`） | — |
+| **国外主流** | **Roo Code (VS Code)** | `globalStorage\rooveterinaryinc.roo-cline\` | `settings\mcp_settings.json`（兼容 `cline_mcp_settings.json`） | — |
+| **国外主流** | **Zed** | `%AppData%\Zed\` 或 `zed` | `%AppData%\Zed\settings.json`（`context_servers`） | — |
+| **国外主流** | **Factory Droid CLI** | `%USERPROFILE%\.factory\` 或 `droid` | `%USERPROFILE%\.factory\mcp.json`（`mcpServers`） | `%USERPROFILE%\.factory\skills\easytodo\SKILL.md` |
+| **国外主流** | **Amp (Sourcegraph)** | `%USERPROFILE%\.config\amp\` 或 `amp` | `%USERPROFILE%\.config\amp\settings.json`（`amp.mcpServers`） | — |
+| **国内热门** | **Trae / Trae CN** | `%AppData%\Trae*` / `%USERPROFILE%\.trae\` / `trae` | 自动同步所有已装变体（`Trae` / `Trae CN` / `TRAE SOLO CN`）`User\mcp.json` | `%USERPROFILE%\.trae\skills\easytodo\SKILL.md` |
+| **国内热门** | **Qoder（阿里）** | `%USERPROFILE%\.qoder\` / `%AppData%\Qoder\` / `qoder` | `%USERPROFILE%\.qoder\settings.json`（兼容已有 `mcp.json`） | `%USERPROFILE%\.qoder\skills\easytodo\SKILL.md` |
+| **国内热门** | **CodeBuddy（腾讯）** | `%USERPROFILE%\.codebuddy\` / `%AppData%\CodeBuddy\` / `codebuddy` | `%USERPROFILE%\.codebuddy\mcp.json`（`mcpServers`, `type:"stdio"`） | `%USERPROFILE%\.codebuddy\skills\easytodo\SKILL.md` |
+| **国内热门** | **Qwen Code CLI** | `%USERPROFILE%\.qwen\` 或 `qwen` | `%USERPROFILE%\.qwen\settings.json`（`mcpServers`） | `%USERPROFILE%\.qwen\skills\easytodo\SKILL.md` |
+| **国内热门** | **Kimi Code CLI** | `%USERPROFILE%\.kimi-code\` / `.kimi\` / `kimi` | `%USERPROFILE%\.kimi-code\mcp.json`（兼容旧版 `.kimi\mcp.json`） | `%USERPROFILE%\.kimi-code\skills\easytodo\SKILL.md` |
+| **国内热门** | **iFlow CLI（心流）** | `%USERPROFILE%\.iflow\` 或 `iflow` | `%USERPROFILE%\.iflow\settings.json`（`mcpServers`） | `%USERPROFILE%\.iflow\skills\easytodo\SKILL.md` |
+| **国内热门** | **文心快码 Comate** | `%USERPROFILE%\.comate\` / `%AppData%\Comate\` / `comate` | `%USERPROFILE%\.comate\mcp.json`（`mcpServers`） | — |
+| **国内热门** | **Cherry Studio** | `%AppData%\CherryStudio\` 或 `.cherrystudio\` | 客户端内「设置 → MCP 服务器 → 从 JSON 导入」（手动引导） | 复制/导出 `SKILL.md` |
+| **国内热门** | **通义灵码 Lingma** | `%USERPROFILE%\.lingma\` | 客户端内「个人设置 → MCP 服务 → 配置文件添加」（手动引导） | 复制/导出 `SKILL.md` |
 
 ### 3.2 T3 Code 环境接入
 

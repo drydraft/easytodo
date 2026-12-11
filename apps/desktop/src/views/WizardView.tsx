@@ -10,6 +10,7 @@ import {
   IconArrowUp,
   IconBook,
   IconCheck,
+  IconChevronRight,
   IconClose,
   IconCopy,
   IconDatabase,
@@ -34,7 +35,7 @@ type ClientsTab = 'scan' | 'manual';
 type ManualGuideTarget = 't3code' | 'generic' | 'skill';
 
 const VERIFY_PROMPT = '帮我查一下 EasyTodo 里还有哪些未完成待办';
-const MONO_DARK_ICONS = new Set(['cursor', 'openai']);
+const MONO_DARK_ICONS = new Set(['cursor', 'openai', 'kimi', 'opencode', 'cline']);
 const FRAMED_DARK_ICONS = new Set(['t3code']);
 
 function compactPath(full: string | undefined): string {
@@ -79,6 +80,7 @@ export function WizardView() {
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [installingUpdate, setInstallingUpdate] = useState(false);
   const [updateProgress, setUpdateProgress] = useState<UpdateProgress | null>(null);
+  const [showMissingClients, setShowMissingClients] = useState(false);
 
   const selectAllRef = useRef<HTMLInputElement>(null);
 
@@ -168,6 +170,9 @@ export function WizardView() {
       .catch(() => {});
 
     const unlisteners = [
+      listen<AppSettings>('settings-changed', (ev) => {
+        setSettings(ev.payload);
+      }),
       listen<UpdateInfo>('update-available', (ev) => {
         setUpdateInfo(ev.payload);
         setStatus(`发现新版本 v${ev.payload.latestVersion}`);
@@ -489,7 +494,7 @@ export function WizardView() {
             <button
               className="btn btn-sm"
               type="button"
-              onClick={() => openGuide('t3code')}
+              onClick={() => openGuide(c.id === 't3code' ? 't3code' : 'generic')}
             >
               去配置
               <IconArrowRight size={11} />
@@ -765,10 +770,19 @@ export function WizardView() {
 
               {missingClients.length > 0 && (
                 <>
-                  <div className="client-group-divider">
-                    未检测到 ({missingClients.length})
-                  </div>
-                  {missingClients.map(renderClientRow)}
+                  <button
+                    className={`client-group-divider client-group-toggle ${showMissingClients ? 'is-open' : ''}`}
+                    type="button"
+                    aria-expanded={showMissingClients}
+                    onClick={() => setShowMissingClients((v) => !v)}
+                  >
+                    <IconChevronRight size={11} className="group-chev" />
+                    <span>未检测到 ({missingClients.length})</span>
+                    <span className="client-group-hint">
+                      {showMissingClients ? '收起' : '展开查看全部已支持工具'}
+                    </span>
+                  </button>
+                  {showMissingClients && missingClients.map(renderClientRow)}
                 </>
               )}
             </>
@@ -1094,16 +1108,29 @@ export function WizardView() {
               <div className="setting-row">
                 <div className="setting-text">
                   <div className="setting-label">任务栏待办条</div>
-                  <div className="setting-desc">托盘左侧透明常显首要待办</div>
+                  <div className="setting-desc">托盘左侧常显，拖拽左边缘调宽、悬停滚播长文本</div>
                 </div>
-                <input
-                  className="linear-switch"
-                  type="checkbox"
-                  role="switch"
-                  checked={settings.taskbarStripEnabled}
-                  aria-label="任务栏待办条"
-                  onChange={(e) => patchSettings({ taskbarStripEnabled: e.target.checked })}
-                />
+                <div className="setting-actions">
+                  {settings.taskbarStripEnabled && settings.taskbarStripWidth !== 188 && (
+                    <button
+                      className="btn btn-ghost btn-sm"
+                      type="button"
+                      onClick={() =>
+                        patchSettings({ taskbarStripWidth: 188 }, '已恢复待办条默认宽度 (188px)')
+                      }
+                    >
+                      恢复默认宽度
+                    </button>
+                  )}
+                  <input
+                    className="linear-switch"
+                    type="checkbox"
+                    role="switch"
+                    checked={settings.taskbarStripEnabled}
+                    aria-label="任务栏待办条"
+                    onChange={(e) => patchSettings({ taskbarStripEnabled: e.target.checked })}
+                  />
+                </div>
               </div>
 
               <div className="setting-row">

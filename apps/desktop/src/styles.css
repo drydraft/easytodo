@@ -2160,6 +2160,36 @@
     border-top: 1px solid var(--border-subtle);
     background: var(--surface-chrome);
   }
+  .client-group-toggle {
+    appearance: none;
+    border: none;
+    border-top: 1px solid var(--border-subtle);
+    inline-size: 100%;
+    padding: 9px var(--rail-win);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    text-align: left;
+    transition: background-color 120ms var(--ease), color 120ms var(--ease);
+  }
+  .client-group-toggle:hover {
+    background: var(--surface-hover);
+    color: var(--text-secondary);
+  }
+  .client-group-toggle .group-chev {
+    flex-shrink: 0;
+    transition: transform 140ms var(--ease);
+  }
+  .client-group-toggle.is-open .group-chev {
+    transform: rotate(90deg);
+  }
+  .client-group-hint {
+    margin-inline-start: auto;
+    font-size: 10.5px;
+    font-weight: 400;
+    color: var(--text-muted);
+  }
 
   .status-cell {
     display: inline-flex;
