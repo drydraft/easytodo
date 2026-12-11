@@ -1,0 +1,93 @@
+# EasyTodo AI 集成规范（MCP + Skill + 自动扫描注册）
+
+> **核心理念**：EasyTodo 自身零模型、零 API Key，全面复用用户已有的 AI 客户端；通过 **MCP 提供稳定精准的读写能力**，通过 **配套 Skill 提供清晰克制的自动化行为准则**，并通过 **安装期自动扫描向导** 实现零门槛一键接入。
+
+---
+
+## 1. MCP Server 契约（`easytodo-mcp.exe`）
+
+- **协议与传输**：Model Context Protocol（标准 `stdio` 传输，JSON-RPC 2.0），单文件 Rust 编译，启动耗时 `< 20ms`，零外部运行时依赖。
+- **服务端标识**：
+  - `name`: `easytodo`
+  - `instructions`：内嵌精简行为提示（作为未加载 Skill 的 AI 客户端兜底指引）。
+
+### 1.1 工具集（严守极简，共 8 个高内聚工具）
+
+| 工具名 | 作用 | 核心入参 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `list_todos` | 查询待办列表 | `status` (`open`/`done`/`all`, 默认 `open`), `project?`, `query?`, `limit?` | 返回精简字段数组，按置顶与时间排序，节省上下文 token |
+| `list_projects` | 获取已有项目标签列表 | 无 | 返回现有 `project` 名称及各自未完成数量，帮助 AI 统一项目命名 |
+| `add_todo` | 新建单条待办 | `title`, `project?`, `note?`, `pinned?`, `source?` | 自动检测同项目高度相似的未完成项并返回去重提示，写入后触发桌面端 IPC |
+| `batch_add_todos` | 批量新建待办 | `items: [{title, project?, note?, pinned?}]`, `source?` | 专为“截图/长消息拆解出多条待办”设计，一次写入合并触发 1 条通知不刷屏 |
+| `complete_todo` | 划掉（完结）待办 | `id`, `reason`（必填，一句话说明）, `source?` | **核心工具**：标记为 `done`、`completed_by='ai'`，记录 `completed_reason` 并触发右下角 3 秒清晰提示条 |
+| `reopen_todo` | 撤销完结 / 恢复未完成 | `id` | 恢复为 `open` 状态并同步刷新面板 |
+| `update_todo` | 更新待办内容 | `id`, `title?`, `project?`, `note?`, `pinned?` | 局部更新，仅修改传入字段 |
+| `delete_todo` | 删除待办 | `id` | 仅在用户明确要求删除时使用 |
+
+### 1.2 返回体与防错原则
+- 所有工具返回精简结构化文本/JSON，仅包含 `id`、`title`、`project`、`note`、`status`、`pinned`、`completed_reason` 等核心字段，绝不塞冗余噪音。
+- `complete_todo` 强制要求 `reason` 非空（建议 8–40 字中文短句，如“已在 auth.rs 修复重试逻辑并通过单测”），从协议层保证“更清晰的自动待办完结”。
+- 写入前若发现同项目存在标题高度重合的未完成待办，在返回中提示已存在条目 ID（默认跳过重复创建或允许传 `allow_duplicate: true`），避免截图多次粘贴或重复对话产生垃圾条目。
+
+---
+
+## 2. 配套 Skill 行为规范（`skills/easytodo/SKILL.md`）
+
+Skill 负责告诉 AI **“什么时候用、怎么用好、什么时候不要乱用”**，核心覆盖 4 条规则：
+
+### 规则 1：项目上下文轻量自动联动（不盲查、省 Token）
+- **何时主动查待办**：
+  1. 在某个代码仓库/项目目录中开始处理实质性开发、排障或改造任务时，调用一次 `list_todos(status="open", project=<当前项目名>)`（如不确定项目命名可顺带看未分类或全量精简列表）。
+  2. 完成一轮实际改动（修完 Bug、实现完功能、跑完验证）准备向用户收尾汇报前，对照刚刚拉取或最新查询的未完成待办，核对哪些条目已在本轮会话中真正完成。
+- **何时不要查**：纯概念问答、简单闲聊、未涉及任务执行的单句回复，不主动调用 MCP，避免无谓消耗 token 与拖慢响应。
+
+### 规则 2：更清晰、克制地自动划掉待办
+- **确认标准**：只有当本轮会话中**确实完成了对应改动/动作并验证通过**（或用户明确告知已做完）时，才调用 `complete_todo`。仅停留在“讨论方案”或“改了一半”的事项，**绝不提前划掉**。
+- **完结说明规范**：`reason` 必须简明扼要、说人话，一眼看懂做了什么（例：“已补齐订单导出字段校验并通过单元测试”），避免空泛的“已完成”“done”。
+- **汇报配合**：自动划掉后，在给用户的回复末尾用 1 行简洁带过（如“已自动划掉待办：修复登录超时重试逻辑”），与桌面端提示条形成闭环。
+
+### 规则 3：截图 / 聊天消息一键提炼待办
+- 当用户粘贴聊天截图、转发消息片段并表达“记一下/建待办”意图（或直接甩截图配合指令）时：
+  1. 精准提取真正需要用户后续跟进的行动项，忽略寒暄和背景噪音；多条事项使用 `batch_add_todos`。
+  2. `title` 写成动作明确、精炼的一句话（建议 20 字以内）；把发送人、群名、截止口头约定、关键上下文放进折叠的 `note` 字段。
+  3. 若能明确关联到某个项目则自动填 `project`，否则留空归入未分类。
+  4. 创建前先快速核对未完成列表避免重复建单。
+
+### 规则 4：项目内随手记待办
+- 用户在做项目过程中随口说“待会还要改下 xxx”“先记个待办 xxx”时，立即调用 `add_todo`，自动填入当前工作区/仓库根目录名作为 `project`，不打断当前主任务流。
+
+---
+
+## 3. 安装期 AI 软件自动扫描与一键注册方案
+
+安装程序完成后自动拉起 EasyTodo 的**极速接入向导**（设置页亦可随时重扫）。所有探测器集中在 `crates/easytodo-core/src/integrators/` 中模块化实现，遵循统一接口：
+
+```text
+detect() -> DetectedClient (是否已安装、配置路径、Skill路径、当前接入状态)
+register(mcp_exe_path, skill_src_dir) -> Result (先备份原配置 -> 结构化合并 MCP -> 复制/更新 Skill)
+unregister() -> Result (安全移除 easytodo 节点与 Skill 目录，不动其他配置)
+```
+
+### 3.1 首批支持的目标工具清单（Windows）
+
+> 注：实际研发 Phase 4 前将对每款工具在本机及官方文档中的最新配置路径做逐一实机核验，以下为首批覆盖范围与标准结构：
+
+| AI 工具 | 检测方式（候选） | MCP 注册方式 | Skill 安装方式 |
+| :--- | :--- | :--- | :--- |
+| **T3 Code** | 检测 `%USERPROFILE%\.t3\` 与本机 T3 安装目录 | 按 T3 Code 规范写入 MCP 配置（或提供一键联动脚本/指令） | 写入 T3 / 对应 provider 的全局 skills 目录 |
+| **Claude Code** | 检测 `claude` 命令或 `%USERPROFILE%\.claude.json` / `%USERPROFILE%\.claude\` | 结构化合并写入 `%USERPROFILE%\.claude.json` 的 `mcpServers.easytodo` | 安装至 `%USERPROFILE%\.claude\skills\easytodo\SKILL.md` |
+| **Claude Desktop** | 检测 `%AppData%\Claude\` | 结构化合并写入 `%AppData%\Claude\claude_desktop_config.json` | 复用 Claude 全局 skills / MCP Instructions |
+| **Codex CLI / App** | 检测 `codex` 命令或 `%USERPROFILE%\.codex\` | 保留注释地安全写入 `%USERPROFILE%\.codex\config.toml` 的 `[mcp_servers.easytodo]` | 安装至 `%USERPROFILE%\.codex\skills\easytodo\SKILL.md` |
+| **Antigravity / Gemini CLI** | 检测 `%USERPROFILE%\.gemini\` 及 Antigravity 配置目录 | 合并写入对应 MCP JSON 配置（如 `mcp_config.json` / `settings.json`） | 安装至 `%USERPROFILE%\.gemini\config\skills\easytodo\SKILL.md`（及检测到的运行时 skills 目录） |
+| **Cursor** | 检测 `%USERPROFILE%\.cursor\` 或 Cursor 安装目录 | 结构化合并写入 `%USERPROFILE%\.cursor\mcp.json` | 安装至 `%USERPROFILE%\.cursor\skills\easytodo\SKILL.md`（按版本适配 rules/skills） |
+| **Windsurf** | 检测 `%USERPROFILE%\.codeium\windsurf\` | 结构化合并写入 `%USERPROFILE%\.codeium\windsurf\mcp_config.json` | 安装至 Windsurf 全局 rules/skills 目录 |
+| **VS Code (Copilot / Cline)** | 检测 `%AppData%\Code\User\` 及插件目录 | 结构化合并写入 `%AppData%\Code\User\mcp.json`（及可选 Cline MCP 配置） | 导出/复制到 VS Code / Copilot 提示指令目录 |
+
+### 3.2 通用兜底能力
+- 界面底部提供**一键复制标准 MCP JSON** 与 **一键打开/导出 `SKILL.md` 文件夹**，方便接入 Cherry Studio 或未来新出的任意支持 MCP 的工具。
+
+### 3.3 配置写入安全底线
+1. **强制先备份**：每次改写任何外部工具配置文件前，先拷贝一份原文件到 `%AppData%\EasyTodo\backups\<tool>-<timestamp>.bak`。
+2. **结构化无损合并**：JSON 使用标准 AST/Value 合并（TOML 使用 `toml_edit` 保留原文件注释与排版），只增改 `easytodo` 键，绝不覆盖用户其他 MCP Server。
+3. **原子写入**：先写临时文件再 `rename` 替换，防止半写损坏配置。
+4. **干净反注册**：支持在设置页一键取消某个工具的注册（以及卸载 EasyTodo 时可选一键清理所有已注册的 MCP 与 Skill）。

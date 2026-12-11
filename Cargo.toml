@@ -1,0 +1,43 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/easytodo-core",
+    "crates/easytodo-mcp",
+    "apps/desktop/src-tauri",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["EasyTodo Contributors"]
+repository = "https://github.com/drydraft/easytodo"
+
+[workspace.dependencies]
+easytodo-core = { path = "crates/easytodo-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", features = ["serde"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+ulid = "1"
+thiserror = "2"
+directories = "6"
+toml_edit = "0.22"
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Pipes",
+    "Win32_System_IO",
+    "Win32_System_Registry",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_Dwm",
+] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

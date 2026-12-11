@@ -1,0 +1,29 @@
+# Rust & Cargo
+/target/
+**/target/
+Cargo.lock
+
+# Node & Frontend
+node_modules/
+**/node_modules/
+apps/desktop/dist/
+apps/desktop/src-tauri/gen/
+apps/desktop/src-tauri/binaries/
+*.tsbuildinfo
+
+# Local data & backups
+*.db
+*.db-wal
+*.db-shm
+*.bak
+.env
+.env.*
+
+# IDE & OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Raw AI image generation drafts (keep refined assets)
+assets/generated/

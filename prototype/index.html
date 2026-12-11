@@ -1,0 +1,3282 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>EasyTodo — 桌面产品交互原型</title>
+<style>
+  :root {
+    interpolate-size: allow-keywords;
+
+    /* Core Monochrome Skeleton (90%+ surface) */
+    --bg-canvas: #FFFFFF;
+    --bg-sidebar: #F6F7F9;
+    --bg-sidebar-hover: #ECEEF3;
+    --bg-row-hover: #F8F9FB;
+    --bg-row-selected: #F1F3F7;
+    --border-window: #D4D8E0;
+    --border-section: #EAECF0;
+    --border-active-item: #DEE2EA;
+    --border-row: #F2F4F7;
+
+    /* Typography Hierarchy */
+    --text-primary: #14171C;
+    --text-secondary: #525966;
+    --text-muted: #8E96A3;
+
+    /* Controls */
+    --btn-dark: #181B22;
+    --btn-dark-hover: #2A2E38;
+    --btn-dark-active: #0E1014;
+    --btn-soft: #EAEDF2;
+    --btn-soft-hover: #E0E4EB;
+    --btn-soft-active: #D6DBE3;
+    --btn-soft-text: #1E222A;
+    --btn-ghost-hover: #F1F3F6;
+    --btn-ghost-active: #E8EBF0;
+    --btn-danger-hover: #FEEEEE;
+    --btn-danger-text: #BA2E2E;
+    --btn-close-hover-icon: #B93030;
+    --btn-disabled-bg: #EFF1F4;
+    --btn-disabled-text: #A8AEB8;
+
+    /* Single Functional Accent (Emerald) */
+    --accent: #10B276;
+    --accent-btn: #0FA46C;
+    --accent-btn-hover: #0D9461;
+    --accent-text: #0D8A5C;
+    --accent-halo: rgba(16, 178, 118, 0.20);
+
+    /* Semantic (Strict Anti-Pill-Clutter) */
+    --sem-normal-dot: #4A5260;
+    --sem-normal-text: #2E3440;
+    --sem-warn-dot: #D98622;
+    --sem-warn-text: #A66012;
+    --sem-warn-bg: #FEF6E8;
+    --sem-warn-border: #F5DEB8;
+    --sem-err-dot: #D94444;
+    --sem-err-text: #BA2E2E;
+    --sem-err-bg: #FEF0F0;
+    --sem-err-border: #F6D0D0;
+    --sem-err-row: #FEF8F8;
+
+    /* Scrollbar */
+    --scrollbar-thumb: #8E96A3;
+    --scrollbar-track: transparent;
+
+    /* Checkbox vector mask */
+    --icon-check: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'><polyline points='3.2 8.4 6.5 11.7 12.8 4.6'/></svg>");
+
+    --font-sans: "PingFang SC", "SF Pro Text", "HarmonyOS Sans SC", "MiSans", "Noto Sans SC", "Microsoft YaHei UI", system-ui, sans-serif;
+    --font-mono: ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+    --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    font-family: var(--font-sans);
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: var(--text-primary);
+    -webkit-font-smoothing: antialiased;
+    font-variant-numeric: tabular-nums;
+  }
+
+  body.standalone-page {
+    background: #ECEFF4;
+    padding: 20px;
+    min-height: 100vh;
+  }
+
+  .proto-shell {
+    max-width: 960px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  /* Prototype Stage Control Strip (outside app windows) */
+  .stage-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 12px;
+    background: #FFFFFF;
+    border: 1px solid var(--border-section);
+    border-radius: 10px;
+  }
+
+  .stage-tabs {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+
+  .stage-tab {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    padding: 6px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background-color 140ms var(--ease), color 140ms var(--ease);
+  }
+
+  .stage-tab:hover { background: var(--btn-ghost-hover); color: var(--text-primary); }
+  .stage-tab.active {
+    background: var(--btn-dark);
+    color: #FFFFFF;
+    font-weight: 400;
+  }
+
+  .stage-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .sim-btn {
+    appearance: none;
+    border: 1px solid var(--border-section);
+    background: #FFFFFF;
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 400;
+    padding: 5px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: background-color 140ms var(--ease), border-color 140ms var(--ease);
+  }
+
+  .sim-btn:hover { background: var(--bg-sidebar); border-color: var(--border-window); }
+  .sim-btn .dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--accent);
+    flex-shrink: 0;
+  }
+  .sim-btn .dot.dark { background: #16191F; }
+
+  .view-panel { display: none; }
+  .view-panel.active { display: block; }
+
+  /* =====================================================
+     VIEW 1: DESKTOP STAGE + TRAY POPOVER + 3s TOAST
+     ===================================================== */
+  .desktop-stage {
+    position: relative;
+    background: linear-gradient(160deg, #E8EDF4 0%, #DFE5EE 100%);
+    border: 1px solid var(--border-window);
+    border-radius: 12px;
+    overflow: hidden;
+    padding: 18px 18px 60px;
+    min-height: 556px;
+    display: flex;
+    align-items: flex-end;
+    justify-content: flex-end;
+    gap: 16px;
+  }
+
+  /* Subtle background context chip on desktop left so right-aligned tray feels authentic */
+  .desktop-watermark {
+    position: absolute;
+    left: 22px;
+    top: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-width: 286px;
+    pointer-events: none;
+    user-select: none;
+  }
+
+  .desktop-hint-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: #3D4552;
+    letter-spacing: 0.01em;
+  }
+
+  .desktop-hint-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    font-size: 11.5px;
+    color: #636C7B;
+  }
+
+  .desktop-hint-list kbd {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    background: rgba(255, 255, 255, 0.72);
+    border: 1px solid rgba(20, 23, 28, 0.10);
+    border-radius: 4px;
+    padding: 1px 5px;
+    color: #14171C;
+  }
+
+  /* Tray Popover Window (368px–380px exact, zero box-in-box cards) */
+  .popover-win {
+    width: 372px;
+    max-width: 100%;
+    background: var(--bg-canvas);
+    border: 1px solid var(--border-window);
+    border-radius: 12px;
+    box-shadow: 0 18px 42px rgba(20, 23, 28, 0.13), 0 2px 8px rgba(20, 23, 28, 0.05);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    transform-origin: bottom right;
+    transition: opacity 150ms var(--ease), transform 150ms var(--ease);
+  }
+
+  .popover-win.is-hidden {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+    pointer-events: none;
+  }
+
+  /* Popover Header (44px) */
+  .pop-header {
+    height: 44px;
+    padding: 0 12px 0 16px;
+    background: var(--bg-sidebar);
+    border-bottom: 1px solid var(--border-section);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .pop-brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .pop-logo {
+    width: 19px;
+    height: 19px;
+    display: block;
+    object-fit: contain;
+    flex-shrink: 0;
+  }
+
+  .pop-title {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--text-primary);
+    letter-spacing: -0.01em;
+  }
+
+  .pop-count {
+    font-size: 11.5px;
+    color: var(--text-muted);
+    font-weight: 400;
+  }
+
+  .icon-btn {
+    appearance: none;
+    border: none;
+    background: transparent;
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+    display: inline-grid;
+    place-items: center;
+    cursor: pointer;
+    padding: 0;
+    color: var(--text-secondary);
+    transition: background-color 120ms var(--ease), opacity 120ms var(--ease);
+  }
+
+  .icon-btn:hover { background: var(--btn-ghost-hover); }
+  .icon-btn:active { background: var(--btn-ghost-active); }
+  .icon-btn:focus-visible { outline: 2px solid #16191F; outline-offset: 1px; }
+  .icon-btn.danger:hover { background: var(--btn-danger-hover); color: var(--btn-danger-text); }
+
+  .ui-icon {
+    width: 14px;
+    height: 14px;
+    display: block;
+    object-fit: contain;
+    opacity: 0.78;
+    pointer-events: none;
+  }
+  .icon-btn:hover .ui-icon { opacity: 1; }
+  .ui-icon.sm { width: 13px; height: 13px; }
+  .ui-icon.muted { opacity: 0.48; }
+
+  .pop-tools {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+
+  /* Quick Add Input Bar */
+  .quick-add {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border-section);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--bg-canvas);
+  }
+
+  .quick-add input {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    outline: none;
+    background: transparent;
+    font-family: inherit;
+    font-size: 13px;
+    color: var(--text-primary);
+    padding: 2px 0;
+  }
+
+  .quick-add input::placeholder { color: var(--text-muted); }
+
+  .enter-hint {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--text-muted);
+    padding: 1px 5px;
+    border: 1px solid var(--border-section);
+    border-radius: 4px;
+    flex-shrink: 0;
+  }
+
+  /* Minimal Underline Project Filter Bar */
+  .filter-bar {
+    padding: 0 16px;
+    height: 36px;
+    border-bottom: 1px solid var(--border-row);
+    display: flex;
+    align-items: stretch;
+    justify-content: space-between;
+    gap: 8px;
+    background: var(--bg-canvas);
+    flex-shrink: 0;
+  }
+
+  .filter-tabs {
+    display: flex;
+    align-items: stretch;
+    gap: 14px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .filter-tabs::-webkit-scrollbar { display: none; }
+
+  .filter-tab {
+    appearance: none;
+    border: none;
+    background: transparent;
+    padding: 0 1px;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--text-secondary);
+    cursor: pointer;
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+  }
+
+  .filter-tab:hover { color: var(--text-primary); }
+  .filter-tab.active {
+    color: var(--text-primary);
+    font-weight: 600;
+  }
+  .filter-tab.active::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 2px;
+    background: #16191F;
+    border-radius: 2px 2px 0 0;
+  }
+  .filter-tab .cnt {
+    font-size: 11px;
+    font-weight: 400;
+    color: var(--text-muted);
+  }
+
+  .reset-filter-btn {
+    appearance: none;
+    border: none;
+    background: transparent;
+    font-family: inherit;
+    font-size: 11.5px;
+    color: var(--text-muted);
+    cursor: pointer;
+    padding: 0 4px;
+    white-space: nowrap;
+  }
+  .reset-filter-btn:hover { color: var(--text-primary); }
+
+  /* Scrollable Todo Body */
+  .pop-scroll {
+    max-height: 368px;
+    overflow-y: auto;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+    scrollbar-width: thin;
+  }
+
+  @supports not (scrollbar-color: auto) {
+    .pop-scroll { scrollbar-width: auto; }
+    .pop-scroll::-webkit-scrollbar { width: 6px; }
+    .pop-scroll::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 999px; }
+    .pop-scroll::-webkit-scrollbar-track { background: var(--scrollbar-track); }
+  }
+
+  /* Todo Rows (42px breathing room, inset 20px dividers, ZERO nested boxes) */
+  .todo-item {
+    position: relative;
+    background: var(--bg-canvas);
+    transition: background-color 120ms var(--ease);
+  }
+
+  .todo-item + .todo-item::before {
+    content: "";
+    display: block;
+    height: 1px;
+    background: var(--border-row);
+    margin: 0 16px;
+  }
+
+  .todo-item.is-unread::after {
+    content: "";
+    position: absolute;
+    left: 4px;
+    top: 12px;
+    width: 3px;
+    height: 18px;
+    border-radius: 999px;
+    background: #16191F;
+  }
+
+  .todo-row {
+    min-height: 42px;
+    padding: 8px 12px 8px 16px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .todo-item:hover { background: var(--bg-row-hover); }
+  .todo-item.is-editing { background: var(--bg-row-selected); }
+  .todo-item.is-focused,
+  .done-item.is-focused {
+    background: var(--bg-row-selected);
+    box-shadow: inset 0 1px 0 var(--border-active-item), inset 0 -1px 0 var(--border-active-item);
+    outline: none;
+  }
+  .todo-item.is-focused::after,
+  .done-item.is-focused::after {
+    content: "";
+    position: absolute;
+    left: 4px;
+    top: 11px;
+    width: 3px;
+    height: 20px;
+    border-radius: 999px;
+    background: #16191F;
+  }
+  .done-item.is-focused::after {
+    background: var(--accent);
+  }
+  .todo-item:focus-visible:not(.is-focused),
+  .done-item:focus-visible:not(.is-focused) {
+    outline: 1.5px solid #16191F;
+    outline-offset: -1.5px;
+    border-radius: 4px;
+  }
+
+  @keyframes focusFlash {
+    0% { background-color: #E7EBF2; }
+    100% { background-color: var(--bg-row-selected); }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .todo-item.is-focused,
+    .done-item.is-focused {
+      animation: focusFlash 420ms var(--ease);
+    }
+  }
+
+  /* Semantic Accessible Custom Checkbox (modern-web-guidance compliant) */
+  .cb-wrap {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    margin: -4px -4px -4px -2px;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .cb-input {
+    --checkbox-size: 16px;
+    --checkbox-icon-size: 11px;
+    appearance: none;
+    display: inline-grid;
+    place-content: center;
+    inline-size: var(--checkbox-size);
+    aspect-ratio: 1;
+    margin: 0;
+    border: 1.5px solid #BFC6D2;
+    border-radius: 5px;
+    background: #FFFFFF;
+    cursor: pointer;
+    transition: border-color 130ms var(--ease), background-color 130ms var(--ease);
+  }
+
+  .cb-input:hover { border-color: #16191F; }
+
+  .cb-input::before {
+    content: "";
+    inline-size: var(--checkbox-icon-size);
+    aspect-ratio: 1;
+    background-color: #FFFFFF;
+    mask: var(--icon-check) no-repeat center / contain;
+    -webkit-mask: var(--icon-check) no-repeat center / contain;
+    scale: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .cb-input::before { transition: scale 150ms var(--ease); }
+  }
+
+  @media (forced-colors: active) {
+    .cb-input::before { background-color: CanvasText; }
+  }
+
+  .cb-input:checked {
+    border-color: var(--accent);
+    background: var(--accent);
+  }
+  .cb-input:checked::before { scale: 1; }
+  .cb-input:focus-visible { outline: 2px solid #16191F; outline-offset: 2px; }
+  .cb-input:disabled { cursor: not-allowed; opacity: 0.45; }
+
+  .todo-main {
+    flex: 1;
+    min-width: 0;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .todo-title {
+    font-size: 13px;
+    color: var(--text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .note-dot {
+    width: 4px;
+    height: 4px;
+    border-radius: 999px;
+    background: #B4BCC8;
+    flex-shrink: 0;
+  }
+
+  .todo-meta-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .proj-label {
+    font-size: 11px;
+    color: var(--text-muted);
+    max-width: 78px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .pin-mark {
+    width: 12px;
+    height: 12px;
+    opacity: 0.7;
+    display: block;
+  }
+
+  .row-hover-actions {
+    display: none;
+    align-items: center;
+    gap: 1px;
+  }
+  .todo-item:hover .row-hover-actions,
+  .todo-item:focus-within .row-hover-actions {
+    display: flex;
+  }
+  .todo-item:hover .proj-label,
+  .todo-item:focus-within .proj-label { display: none; }
+
+  /* Smooth Intrinsic-Size Inline Editor */
+  .inline-editor {
+    block-size: 0;
+    overflow: hidden;
+    transition: block-size 180ms var(--ease);
+  }
+  .todo-item.is-editing .inline-editor {
+    block-size: auto;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .inline-editor, .history-body { transition: none !important; }
+  }
+
+  .inline-editor-inner {
+    padding: 0 16px 12px 42px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .inline-input, .inline-textarea {
+    width: 100%;
+    border: 1px solid var(--border-active-item);
+    border-radius: 6px;
+    background: #FFFFFF;
+    padding: 5px 8px;
+    font-family: inherit;
+    font-size: 12px;
+    color: var(--text-primary);
+    outline: none;
+  }
+  .inline-input:focus, .inline-textarea:focus { border-color: #16191F; }
+  .inline-textarea { resize: none; min-height: 48px; }
+
+  .inline-editor-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .inline-proj-input {
+    width: 126px;
+    border: 1px solid var(--border-active-item);
+    border-radius: 6px;
+    background: #FFFFFF;
+    padding: 4px 8px;
+    font-family: inherit;
+    font-size: 11.5px;
+    color: var(--text-secondary);
+    outline: none;
+  }
+  .inline-proj-input:focus { border-color: #16191F; }
+
+  /* Today's Completed Section */
+  .section-divider {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 16px 6px;
+    border-top: 1px solid var(--border-section);
+    font-size: 11px;
+    color: var(--text-muted);
+    background: var(--bg-canvas);
+  }
+
+  .done-item {
+    position: relative;
+    padding: 7px 12px 8px 16px;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    transition: background-color 120ms var(--ease);
+  }
+  .done-item:hover { background: var(--bg-row-hover); }
+
+  .done-icon-box {
+    width: 16px;
+    height: 16px;
+    margin-top: 2px;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+  }
+  .done-icon-box img { width: 15px; height: 15px; display: block; }
+
+  .done-body { flex: 1; min-width: 0; }
+  .done-title {
+    font-size: 12.5px;
+    color: var(--text-muted);
+    text-decoration: line-through;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .done-reason {
+    margin-top: 2px;
+    font-size: 11.5px;
+    color: var(--text-secondary);
+    line-height: 1.38;
+  }
+  .done-reason .ai-tag {
+    color: var(--accent-text);
+    font-weight: 500;
+  }
+  .done-reason .time { color: var(--text-muted); }
+
+  .ghost-text-btn {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font-family: inherit;
+    font-size: 11.5px;
+    padding: 3px 6px;
+    border-radius: 5px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+    transition: background-color 120ms var(--ease), color 120ms var(--ease);
+  }
+  .ghost-text-btn:hover { background: var(--btn-ghost-hover); color: var(--text-primary); }
+
+  /* Collapsible History Footer (36px) */
+  .pop-footer {
+    border-top: 1px solid var(--border-row);
+    background: var(--bg-sidebar);
+    flex-shrink: 0;
+  }
+
+  .history-trigger-bar {
+    height: 36px;
+    padding: 0 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .history-trigger {
+    appearance: none;
+    border: none;
+    background: transparent;
+    padding: 4px 6px 4px 2px;
+    border-radius: 5px;
+    font-family: inherit;
+    font-size: 11.5px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .history-trigger:hover { background: var(--bg-sidebar-hover); color: var(--text-primary); }
+
+  .chev {
+    width: 10px;
+    height: 10px;
+    transition: transform 160ms var(--ease);
+  }
+  .history-trigger[aria-expanded="true"] .chev { transform: rotate(90deg); }
+
+  .mcp-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+  .mcp-dot {
+    width: 6.5px;
+    height: 6.5px;
+    border-radius: 999px;
+    background: var(--accent);
+  }
+
+  .history-body {
+    block-size: 0;
+    overflow: hidden;
+    background: var(--bg-canvas);
+    transition: block-size 200ms var(--ease);
+  }
+  .history-body.is-open {
+    block-size: auto;
+    border-top: 1px solid var(--border-row);
+  }
+
+  .history-tools {
+    padding: 8px 14px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border-bottom: 1px solid var(--border-row);
+  }
+  .history-search {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    border: 1px solid var(--border-section);
+    border-radius: 6px;
+    padding: 3px 8px;
+    background: var(--bg-sidebar);
+  }
+  .history-search input {
+    border: none;
+    background: transparent;
+    outline: none;
+    font-family: inherit;
+    font-size: 11.5px;
+    color: var(--text-primary);
+    width: 100%;
+  }
+
+  .empty-state {
+    padding: 36px 20px;
+    text-align: center;
+    color: var(--text-muted);
+    font-size: 12px;
+  }
+
+  /* =====================================================
+     NON-FOCUSABLE 3s TOAST NOTIFICATION (BOTTOM-RIGHT)
+     ===================================================== */
+  .toast-stack {
+    position: absolute;
+    left: 18px;
+    bottom: 58px;
+    width: 300px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    z-index: 20;
+    pointer-events: none;
+  }
+
+  .toast-card {
+    pointer-events: auto;
+    background: #FFFFFF;
+    border: 1px solid var(--border-window);
+    border-left: 3px solid var(--accent);
+    border-radius: 10px;
+    box-shadow: 0 12px 28px rgba(20, 23, 28, 0.12);
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    opacity: 1;
+    transform: translateY(0);
+    transition: opacity 180ms var(--ease), transform 180ms var(--ease);
+    transition-behavior: allow-discrete;
+  }
+  .toast-card.kind-create { border-left-color: #16191F; }
+  .toast-card.is-exiting { opacity: 0; transform: translateY(6px); }
+
+  .toast-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .toast-kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--accent-text);
+  }
+  .toast-card.kind-create .toast-kicker { color: var(--text-primary); }
+  .toast-kicker img { width: 13px; height: 13px; }
+  .toast-proj { font-weight: 400; color: var(--text-muted); }
+
+  .toast-title {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .toast-bottom {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .toast-reason {
+    font-size: 11.5px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    flex: 1;
+  }
+
+  /* Simulated Windows 11 Taskbar (Dark Translucent Default + Light Toggle, matching real desktop) */
+  .win-taskbar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 46px;
+    background: linear-gradient(90deg, rgba(20, 26, 24, 0.90) 0%, rgba(18, 22, 26, 0.93) 55%, rgba(22, 25, 31, 0.95) 100%);
+    backdrop-filter: blur(16px);
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    padding: 0 12px 0 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 11.5px;
+    color: rgba(243, 245, 248, 0.72);
+    transition: background-color 160ms var(--ease), color 160ms var(--ease);
+  }
+
+  .win-taskbar.is-light {
+    background: rgba(243, 245, 249, 0.92);
+    border-top-color: rgba(20, 23, 28, 0.08);
+    color: var(--text-secondary);
+  }
+
+  .taskbar-left-meta {
+    font-size: 11px;
+    color: rgba(243, 245, 248, 0.44);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .win-taskbar.is-light .taskbar-left-meta { color: var(--text-muted); }
+
+  .taskbar-right-cluster {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    margin-left: auto;
+  }
+
+  /* Taskbar Embedded Todo Strip (Transparent borderless ticker next to tray) */
+  .tb-strip {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 34px;
+    max-width: 300px;
+    padding: 0 9px;
+    border-radius: 6px;
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    user-select: none;
+    transition: background-color 140ms var(--ease), opacity 160ms var(--ease);
+    min-width: 0;
+  }
+  .tb-strip:hover { background: rgba(255, 255, 255, 0.08); }
+  .win-taskbar.is-light .tb-strip:hover { background: rgba(20, 23, 28, 0.055); }
+  .tb-strip.is-hidden { display: none; }
+
+  .tb-check-btn {
+    appearance: none;
+    border: 1.4px solid rgba(243, 245, 248, 0.46);
+    background: transparent;
+    width: 14px;
+    height: 14px;
+    border-radius: 4px;
+    padding: 0;
+    display: inline-grid;
+    place-items: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: border-color 130ms var(--ease), background-color 130ms var(--ease);
+  }
+  .tb-check-btn:hover {
+    border-color: var(--accent);
+    background: rgba(16, 178, 118, 0.16);
+  }
+  .win-taskbar.is-light .tb-check-btn { border-color: #9AA3B2; }
+
+  .tb-strip.state-ai-done .tb-check-btn,
+  .tb-strip.state-empty .tb-check-btn {
+    border: none;
+    background: transparent;
+    width: 15px;
+    height: 15px;
+  }
+
+  .tb-text-wrap {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    flex: 1;
+  }
+
+  .tb-ai-badge {
+    font-size: 11px;
+    font-weight: 500;
+    color: #2FD495;
+    white-space: nowrap;
+    flex-shrink: 0;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  }
+  .win-taskbar.is-light .tb-ai-badge {
+    color: var(--accent-text);
+    text-shadow: none;
+  }
+
+  .tb-title {
+    font-size: 12.5px;
+    font-weight: 400;
+    color: #F3F5F8;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition: color 150ms var(--ease), opacity 150ms var(--ease);
+  }
+  .win-taskbar.is-light .tb-title {
+    color: var(--text-primary);
+    text-shadow: none;
+  }
+
+  .tb-strip.state-ai-done .tb-title {
+    text-decoration: line-through;
+    color: rgba(243, 245, 248, 0.65);
+  }
+  .win-taskbar.is-light .tb-strip.state-ai-done .tb-title {
+    color: var(--text-muted);
+  }
+  .tb-strip.state-empty .tb-title {
+    color: rgba(243, 245, 248, 0.56);
+    font-size: 12px;
+  }
+  .win-taskbar.is-light .tb-strip.state-empty .tb-title { color: var(--text-muted); }
+
+  .tb-counter {
+    font-size: 11px;
+    color: rgba(243, 245, 248, 0.46);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .win-taskbar.is-light .tb-counter { color: var(--text-muted); }
+
+  .tb-step-controls {
+    display: none;
+    align-items: center;
+    gap: 1px;
+    flex-shrink: 0;
+  }
+  .tb-strip:hover .tb-step-controls { display: inline-flex; }
+  .tb-strip:hover .tb-counter { display: none; }
+
+  .tb-mini-btn {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: rgba(243, 245, 248, 0.72);
+    width: 18px;
+    height: 18px;
+    border-radius: 4px;
+    display: inline-grid;
+    place-items: center;
+    padding: 0;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 11px;
+  }
+  .tb-mini-btn:hover { background: rgba(255, 255, 255, 0.14); color: #FFFFFF; }
+  .win-taskbar.is-light .tb-mini-btn { color: var(--text-secondary); }
+  .win-taskbar.is-light .tb-mini-btn:hover { background: rgba(20, 23, 28, 0.08); color: var(--text-primary); }
+
+  .tb-undo-btn {
+    appearance: none;
+    border: none;
+    background: rgba(16, 178, 118, 0.18);
+    color: #52E0A8;
+    font-family: inherit;
+    font-size: 11px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .tb-undo-btn:hover { background: rgba(16, 178, 118, 0.30); color: #FFFFFF; }
+  .win-taskbar.is-light .tb-undo-btn { background: rgba(16, 178, 118, 0.12); color: var(--accent-text); }
+
+  .tb-tray-sep {
+    width: 1px;
+    height: 14px;
+    background: rgba(255, 255, 255, 0.12);
+    margin: 0 2px;
+    flex-shrink: 0;
+  }
+  .win-taskbar.is-light .tb-tray-sep { background: rgba(20, 23, 28, 0.10); }
+
+  .taskbar-tray {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+
+  .tray-sys-glyph {
+    width: 24px;
+    height: 28px;
+    display: inline-grid;
+    place-items: center;
+    color: rgba(243, 245, 248, 0.78);
+    font-size: 11.5px;
+    flex-shrink: 0;
+  }
+  .win-taskbar.is-light .tray-sys-glyph { color: var(--text-secondary); }
+
+  .tray-btn {
+    appearance: none;
+    border: none;
+    background: transparent;
+    width: 30px;
+    height: 32px;
+    border-radius: 6px;
+    display: inline-grid;
+    place-items: center;
+    cursor: pointer;
+    position: relative;
+    transition: background-color 120ms var(--ease);
+  }
+  .tray-btn:hover { background: rgba(255, 255, 255, 0.10); }
+  .tray-btn.is-active { background: rgba(255, 255, 255, 0.14); }
+  .win-taskbar.is-light .tray-btn:hover { background: rgba(20, 23, 28, 0.06); }
+  .win-taskbar.is-light .tray-btn.is-active { background: rgba(20, 23, 28, 0.09); }
+  .tray-btn img { width: 17px; height: 17px; display: block; }
+
+  .taskbar-clock {
+    text-align: right;
+    line-height: 1.22;
+    font-size: 11px;
+    color: #F3F5F8;
+    padding-left: 5px;
+    white-space: nowrap;
+  }
+  .taskbar-clock .date { color: rgba(243, 245, 248, 0.70); font-size: 10.5px; }
+  .win-taskbar.is-light .taskbar-clock { color: var(--text-primary); }
+  .win-taskbar.is-light .taskbar-clock .date { color: #6E7785; }
+
+  /* =====================================================
+     VIEW 2: SPLIT-SHELL AI WIZARD & SETTINGS (780x520)
+     ===================================================== */
+  .split-shell {
+    width: 100%;
+    max-width: 820px;
+    margin: 0 auto;
+    min-height: 520px;
+    background: var(--bg-canvas);
+    border: 1px solid var(--border-window);
+    border-radius: 12px;
+    box-shadow: 0 18px 42px rgba(20, 23, 28, 0.10), 0 2px 6px rgba(20, 23, 28, 0.04);
+    display: grid;
+    grid-template-columns: 236px minmax(0, 1fr);
+    overflow: hidden;
+  }
+
+  /* Left Sidebar (#F6F7F9, zero nested cards!) */
+  .ss-sidebar {
+    background: var(--bg-sidebar);
+    border-right: 1px solid var(--border-section);
+    display: flex;
+    flex-direction: column;
+    padding: 18px 0 14px;
+  }
+
+  .ss-brand {
+    padding: 0 20px 16px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+  .ss-brand img { width: 25px; height: 25px; display: block; }
+  .ss-brand-name {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text-primary);
+    letter-spacing: -0.015em;
+  }
+  .ss-ver {
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-left: 2px;
+  }
+
+  .ss-sep {
+    height: 1px;
+    background: var(--border-section);
+    margin: 0 20px;
+  }
+
+  .ss-status-block {
+    padding: 16px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .ss-status-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .glow-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    background: var(--accent);
+    box-shadow: 0 0 0 3.5px var(--accent-halo);
+    flex-shrink: 0;
+  }
+  .glow-dot.warn {
+    background: var(--sem-warn-dot);
+    box-shadow: 0 0 0 3.5px rgba(217, 134, 34, 0.18);
+  }
+
+  .ss-status-title {
+    font-size: 14.5px;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+  .ss-status-sub {
+    font-size: 11.5px;
+    color: var(--text-secondary);
+    margin-top: -6px;
+  }
+
+  .ss-btn-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    margin-top: 2px;
+  }
+
+  .btn-primary {
+    appearance: none;
+    border: none;
+    width: 100%;
+    height: 34px;
+    border-radius: 7px;
+    background: var(--btn-dark);
+    color: #FFFFFF;
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 400; /* Regular weight prevents Windows dark-bg fuzziness */
+    cursor: pointer;
+    transition: background-color 120ms var(--ease);
+  }
+  .btn-primary:hover { background: var(--btn-dark-hover); }
+  .btn-primary:active { background: var(--btn-dark-active); }
+  .btn-primary:disabled {
+    background: var(--btn-disabled-bg);
+    color: var(--btn-disabled-text);
+    cursor: not-allowed;
+  }
+
+  .btn-secondary {
+    appearance: none;
+    border: none;
+    width: 100%;
+    height: 32px;
+    border-radius: 7px;
+    background: var(--btn-soft);
+    color: var(--btn-soft-text);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 400;
+    cursor: pointer;
+    transition: background-color 120ms var(--ease);
+  }
+  .btn-secondary:hover { background: var(--btn-soft-hover); }
+  .btn-secondary:active { background: var(--btn-soft-active); }
+
+  .btn-accent-solid {
+    background: var(--accent-btn) !important;
+    color: #FFFFFF !important;
+  }
+  .btn-accent-solid:hover { background: var(--accent-btn-hover) !important; }
+
+  .ss-nav {
+    padding: 12px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    flex: 1;
+  }
+
+  .ss-nav-item {
+    appearance: none;
+    border: 1px solid transparent;
+    background: transparent;
+    height: 44px;
+    padding: 0 12px 0 14px;
+    border-radius: 8px;
+    font-family: inherit;
+    font-size: 12.5px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    position: relative;
+    transition: background-color 120ms var(--ease), color 120ms var(--ease), border-color 120ms var(--ease);
+  }
+  .ss-nav-item:hover { background: var(--bg-sidebar-hover); color: var(--text-primary); }
+  .ss-nav-item.active {
+    background: #FFFFFF;
+    border-color: var(--border-active-item);
+    color: var(--text-primary);
+    font-weight: 500;
+  }
+  .ss-nav-item.active::before {
+    content: "";
+    position: absolute;
+    left: 4px;
+    top: 13px;
+    width: 3px;
+    height: 18px;
+    border-radius: 999px;
+    background: #16191F;
+  }
+  .ss-nav-meta { font-size: 11px; color: var(--text-muted); font-weight: 400; }
+
+  .ss-bottom {
+    padding: 12px 16px 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .ss-bottom-summary {
+    font-size: 11px;
+    color: var(--text-muted);
+    padding: 0 4px;
+  }
+  .ss-bottom-btns {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .ss-ghost-btn {
+    appearance: none;
+    border: none;
+    background: transparent;
+    height: 30px;
+    border-radius: 6px;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: background-color 120ms var(--ease), color 120ms var(--ease);
+  }
+  .ss-ghost-btn:hover { background: var(--btn-ghost-hover); color: var(--text-primary); }
+  .ss-ghost-btn.danger:hover { background: var(--btn-danger-hover); color: var(--btn-danger-text); }
+
+  /* Right Main Workspace (#FFFFFF) */
+  .ss-main {
+    display: flex;
+    flex-direction: column;
+    background: var(--bg-canvas);
+    min-width: 0;
+  }
+
+  .ss-topbar {
+    height: 54px;
+    padding: 0 10px 0 24px;
+    border-bottom: 1px solid var(--border-row);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-shrink: 0;
+  }
+
+  .ss-tabs {
+    display: flex;
+    align-items: stretch;
+    height: 100%;
+    gap: 20px;
+  }
+
+  .ss-tab {
+    appearance: none;
+    border: none;
+    background: transparent;
+    padding: 0;
+    font-family: inherit;
+    font-size: 13px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .ss-tab:hover { color: var(--text-primary); }
+  .ss-tab.active {
+    color: var(--text-primary);
+    font-weight: 600;
+  }
+  .ss-tab.active::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 2px;
+    background: #16191F;
+  }
+  .ss-tab .cnt { font-size: 11.5px; color: var(--text-muted); font-weight: 400; }
+
+  .ss-top-right {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .win-divider {
+    width: 1px;
+    height: 16px;
+    background: var(--border-section);
+    margin: 0 4px;
+  }
+
+  .win-ctrl {
+    appearance: none;
+    border: none;
+    background: transparent;
+    width: 30px;
+    height: 28px;
+    border-radius: 6px;
+    display: inline-grid;
+    place-items: center;
+    cursor: pointer;
+    color: var(--text-secondary);
+    transition: background-color 120ms var(--ease), color 120ms var(--ease);
+  }
+  .win-ctrl:hover { background: var(--btn-ghost-hover); color: var(--text-primary); }
+  .win-ctrl.close:hover { background: var(--btn-danger-hover); color: var(--btn-close-hover-icon); }
+
+  .ss-content {
+    flex: 1;
+    overflow-y: auto;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+    scrollbar-width: thin;
+  }
+
+  /* High-Breathing-Room Table (42-46px rows, inset 24px dividers, ZERO vertical lines) */
+  .client-row .cb-input:checked {
+    border-color: #181B22;
+    background: #181B22;
+  }
+
+  .client-row {
+    position: relative;
+    min-height: 48px;
+    padding: 0 24px;
+    display: grid;
+    grid-template-columns: 24px minmax(0, 1.35fr) minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+    transition: background-color 120ms var(--ease);
+  }
+  .client-row + .client-row::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 24px;
+    right: 24px;
+    height: 1px;
+    background: var(--border-row);
+  }
+  .client-row:hover { background: var(--bg-row-hover); }
+  .client-row.is-error { background: var(--sem-err-row); }
+
+  .client-info {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .client-logo {
+    width: 20px;
+    height: 20px;
+    object-fit: contain;
+    flex-shrink: 0;
+    display: block;
+  }
+  .client-row.not-installed .client-logo {
+    filter: grayscale(1);
+    opacity: 0.45;
+  }
+  .client-row.not-installed .client-name { color: var(--text-muted); }
+
+  .client-name-box { min-width: 0; }
+  .client-name {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-primary);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .client-ver {
+    font-size: 11px;
+    font-weight: 400;
+    color: var(--text-muted);
+  }
+
+  /* Strict Anti-Pill-Clutter Status Cells */
+  .status-cell {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .status-cell.ok { color: var(--accent-text); }
+  .status-cell.idle { color: var(--sem-normal-text); }
+  .status-cell.muted { color: var(--text-muted); }
+
+  .s-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--sem-normal-dot);
+    flex-shrink: 0;
+  }
+
+  .pill-warn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11.5px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--sem-warn-bg);
+    border: 1px solid var(--sem-warn-border);
+    color: var(--sem-warn-text);
+  }
+  .pill-warn .s-dot { background: var(--sem-warn-dot); }
+
+  .row-action-btn {
+    appearance: none;
+    border: none;
+    background: transparent;
+    padding: 5px 9px;
+    border-radius: 6px;
+    font-family: inherit;
+    font-size: 12px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: background-color 120ms var(--ease), color 120ms var(--ease);
+  }
+  .row-action-btn:hover { background: var(--btn-ghost-hover); color: var(--text-primary); }
+  .row-action-btn.danger:hover { background: var(--btn-danger-hover); color: var(--btn-danger-text); }
+
+  /* Settings & Data Pages (clean row lists, zero nested cards) */
+  .setting-row {
+    position: relative;
+    padding: 13px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .setting-row + .setting-row::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 24px;
+    right: 24px;
+    height: 1px;
+    background: var(--border-row);
+  }
+  .setting-label { font-size: 13px; color: var(--text-primary); font-weight: 500; }
+  .setting-desc { font-size: 11.5px; color: var(--text-muted); margin-top: 2px; }
+
+  .hotkey-btn {
+    appearance: none;
+    border: 1px solid var(--border-active-item);
+    background: var(--bg-sidebar);
+    color: var(--text-primary);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    padding: 5px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    min-width: 112px;
+    text-align: center;
+  }
+  .hotkey-btn.recording {
+    border-color: #16191F;
+    background: #FFFFFF;
+  }
+
+  .seg-ctrl {
+    display: inline-flex;
+    padding: 2px;
+    background: var(--bg-sidebar);
+    border: 1px solid var(--border-section);
+    border-radius: 7px;
+  }
+  .seg-btn {
+    appearance: none;
+    border: none;
+    background: transparent;
+    font-family: inherit;
+    font-size: 11.5px;
+    color: var(--text-secondary);
+    padding: 4px 10px;
+    border-radius: 5px;
+    cursor: pointer;
+  }
+  .seg-btn.active {
+    background: #FFFFFF;
+    color: var(--text-primary);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(20, 23, 28, 0.06);
+  }
+
+  /* Toggle switch */
+  .switch {
+    position: relative;
+    width: 34px;
+    height: 19px;
+    appearance: none;
+    border: none;
+    border-radius: 999px;
+    background: #D4D8E0;
+    cursor: pointer;
+    transition: background-color 140ms var(--ease);
+    flex-shrink: 0;
+  }
+  .switch::after {
+    content: "";
+    position: absolute;
+    left: 2px;
+    top: 2px;
+    width: 15px;
+    height: 15px;
+    border-radius: 999px;
+    background: #FFFFFF;
+    transition: transform 140ms var(--ease);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+  }
+  .switch:checked { background: var(--accent); }
+  .switch:checked::after { transform: translateX(15px); }
+  .switch:focus-visible { outline: 2px solid #16191F; outline-offset: 2px; }
+
+  .code-block {
+    margin: 14px 24px;
+    padding: 12px 14px;
+    background: var(--bg-sidebar);
+    border: 1px solid var(--border-section);
+    border-radius: 8px;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: var(--text-primary);
+    white-space: pre-wrap;
+    word-break: break-all;
+    line-height: 1.5;
+  }
+
+  .ss-footer {
+    height: 36px;
+    padding: 0 24px;
+    border-top: 1px solid var(--border-row);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+    color: var(--text-muted);
+    flex-shrink: 0;
+  }
+
+  .ss-footer-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--sem-normal-text);
+  }
+  .ss-footer-status .dot {
+    width: 6.5px;
+    height: 6.5px;
+    border-radius: 999px;
+    background: var(--accent);
+  }
+
+  /* =====================================================
+     VIEW 3: BRAND LOGO & BANANA UI ICONS SHOWCASE
+     ===================================================== */
+  .brand-sheet {
+    background: #FFFFFF;
+    border: 1px solid var(--border-window);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+
+  .bs-section {
+    padding: 18px 22px;
+  }
+  .bs-section + .bs-section {
+    border-top: 1px solid var(--border-section);
+  }
+  .bs-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-primary);
+    margin: 0 0 12px;
+  }
+  .bs-logo-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .bs-swatch {
+    border: 1px solid var(--border-section);
+    border-radius: 10px;
+    padding: 16px 12px 12px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    text-align: center;
+  }
+  .bs-swatch.gray { background: #F6F7F9; }
+  .bs-swatch.dark { background: #181B22; border-color: #181B22; color: #FFFFFF; }
+  .bs-swatch img.logo-lg { width: 54px; height: 54px; object-fit: contain; }
+  .bs-swatch .tray-pair { display: flex; align-items: center; gap: 14px; height: 54px; }
+  .bs-swatch .tray-pair img { width: 24px; height: 24px; }
+  .bs-cap { font-size: 11px; color: var(--text-muted); }
+  .bs-swatch.dark .bs-cap { color: #9DA5B4; }
+
+  .bs-icons-grid {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .bs-icon-cell {
+    background: #F6F7F9;
+    border-radius: 8px;
+    padding: 12px 6px 9px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 7px;
+  }
+  .bs-icon-cell img { width: 20px; height: 20px; object-fit: contain; }
+  .bs-icon-cell span { font-size: 10.5px; color: var(--text-secondary); }
+
+  .bs-third-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+  }
+  .bs-third-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 10px;
+    border-radius: 7px;
+    background: #F6F7F9;
+    font-size: 12px;
+    color: var(--text-primary);
+  }
+  .bs-third-item img { width: 18px; height: 18px; object-fit: contain; }
+  .bs-third-item.dim img { filter: grayscale(1); opacity: 0.45; }
+  .bs-third-item.dim { color: var(--text-muted); }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  @media (max-width: 700px) {
+    .split-shell { grid-template-columns: 1fr; }
+    .desktop-watermark { display: none; }
+    .desktop-stage { justify-content: center; }
+    .bs-logo-grid { grid-template-columns: repeat(2, 1fr); }
+    .bs-icons-grid { grid-template-columns: repeat(4, 1fr); }
+  }
+</style>
+</head>
+<body class="standalone-page">
+<div class="proto-shell">
+  <!-- Interactive Prototype Switcher & AI Simulation Bar -->
+  <div class="stage-bar" role="toolbar" aria-label="原型视图与场景模拟">
+    <div class="stage-tabs" role="tablist">
+      <button class="stage-tab active" role="tab" aria-selected="true" data-view="tray">托盘面板与提示条</button>
+      <button class="stage-tab" role="tab" aria-selected="false" data-view="wizard">AI 接入向导 / 设置</button>
+      <button class="stage-tab" role="tab" aria-selected="false" data-view="brand">Logo 与图标规范</button>
+    </div>
+    <div class="stage-actions" id="traySimActions">
+      <button class="sim-btn" id="btnSimComplete" type="button"><span class="dot"></span>模拟 AI 自动划掉</button>
+      <button class="sim-btn" id="btnSimScreenshot" type="button"><span class="dot dark"></span>模拟截图建待办</button>
+      <button class="sim-btn" id="btnToggleTaskbarTheme" type="button">浅色任务栏</button>
+      <button class="sim-btn" id="btnTogglePop" type="button">呼出 / 收起</button>
+    </div>
+  </div>
+
+  <!-- VIEW 1: TRAY POPOVER + 3s TOAST + WINDOWS TASKBAR -->
+  <section class="view-panel active" id="view-tray">
+    <div class="desktop-stage" id="desktopStage">
+      <div class="desktop-watermark">
+        <div class="desktop-hint-title">交互原型说明</div>
+        <ul class="desktop-hint-list">
+          <li>顶部输入框回车新建，支持 <kbd>#项目名</kbd></li>
+          <li>任务栏待办条：滚轮切条，点新条聚焦，再点当前条收起</li>
+          <li>点“呼出 / 收起”体验纯任务栏待办条常驻</li>
+          <li>点“模拟 AI 自动划掉”看原地绿勾划掉效果</li>
+        </ul>
+      </div>
+
+      <!-- Accessible Toast Region (non-focusable 3s cards) -->
+      <div class="toast-stack" id="toastStack" role="region" aria-label="EasyTodo 后台通知"></div>
+      <div class="sr-only" id="liveAnnouncer" aria-live="polite"></div>
+
+      <!-- Main Tray Popover Window -->
+      <div class="popover-win" id="popoverWin" role="dialog" aria-label="EasyTodo 托盘面板">
+        <header class="pop-header">
+          <div class="pop-brand">
+            <img class="pop-logo" src="../assets/logo-symbol.png" alt="EasyTodo" />
+            <span class="pop-title">EasyTodo</span>
+            <span class="pop-count" id="openCountLabel">4</span>
+          </div>
+          <div class="pop-tools">
+            <button class="icon-btn" id="btnMute" type="button" title="静音后台通知提示" aria-pressed="false">
+              <img class="ui-icon" id="muteIcon" src="../assets/icons/bell.png" alt="通知开关" />
+            </button>
+            <button class="icon-btn" id="btnOpenSettings" type="button" title="AI 接入向导与设置">
+              <img class="ui-icon" src="../assets/icons/settings.png" alt="设置" />
+            </button>
+          </div>
+        </header>
+
+        <form class="quick-add" id="quickAddForm" autocomplete="off">
+          <img class="ui-icon sm muted" src="../assets/icons/plus.png" alt="" />
+          <input id="quickInput" type="text" placeholder="记录待办，输入 #项目名 归类…" aria-label="新建待办" />
+          <span class="enter-hint">Enter</span>
+        </form>
+
+        <div class="filter-bar" id="filterBar">
+          <div class="filter-tabs" id="filterTabs"></div>
+          <button class="reset-filter-btn" id="resetFilterBtn" type="button" hidden>全部</button>
+        </div>
+
+        <div class="pop-scroll" id="popScroll">
+          <div id="openList"></div>
+          <div id="todayDoneWrap">
+            <div class="section-divider">
+              <span id="todayDoneHeader">今日已完结 · 2</span>
+            </div>
+            <div id="todayDoneList"></div>
+          </div>
+        </div>
+
+        <footer class="pop-footer">
+          <div class="history-trigger-bar">
+            <button class="history-trigger" id="historyTrigger" type="button" aria-expanded="false" aria-controls="historyBody">
+              <svg class="chev" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 2.5 8 6 4 9.5"/></svg>
+              <span id="historyCountLabel">历史已完结 (5)</span>
+            </button>
+            <span class="mcp-status" title="easytodo-mcp.exe 通过本地 Named Pipe 实时同步">
+              <span class="mcp-dot"></span>
+              MCP 就绪
+            </span>
+          </div>
+          <div class="history-body" id="historyBody" hidden>
+            <div class="history-tools">
+              <div class="history-search">
+                <img class="ui-icon sm muted" src="../assets/icons/search.png" alt="" />
+                <input id="historySearch" type="text" placeholder="搜索历史记录…" aria-label="搜索历史已完成待办" />
+              </div>
+              <button class="ghost-text-btn" id="btnClearHistory" type="button">清理</button>
+            </div>
+            <div id="historyList"></div>
+          </div>
+        </footer>
+      </div>
+
+      <!-- Simulated Windows Taskbar with Embedded Transparent Todo Strip -->
+      <div class="win-taskbar" id="winTaskbar">
+        <span class="taskbar-left-meta">Windows 任务栏</span>
+        <div class="taskbar-right-cluster">
+          <!-- Borderless transparent taskbar todo ticker (Kugou/NetEase lyric position) -->
+          <div class="tb-strip" id="tbStrip" role="button" tabindex="0" title="任务栏嵌入式待办条 · 滚轮切换，单击展开并聚焦该条，再点当前条收起"></div>
+          <span class="tb-tray-sep" id="tbStripSep" aria-hidden="true"></span>
+          <div class="taskbar-tray">
+            <span class="tray-sys-glyph" aria-hidden="true">
+              <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><polyline points="2.5 7.5 6 4 9.5 7.5"/></svg>
+            </span>
+            <button class="tray-btn is-active" id="trayIconBtn" type="button" title="EasyTodo · 点击呼出/收起面板">
+              <img id="trayIconImg" src="../assets/tray-dark-normal.png" alt="EasyTodo 托盘图标" />
+            </button>
+            <span class="tray-sys-glyph" aria-hidden="true">
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><polygon points="3 6 6.2 6 9.5 3.2 9.5 12.8 6.2 10 3 10"/><path d="M11.8 5.6a3.5 3.5 0 0 1 0 4.8"/></svg>
+            </span>
+            <span class="tray-sys-glyph" style="font-size:11.5px;width:20px" aria-hidden="true">英</span>
+            <div class="taskbar-clock">
+              <div>17:34</div>
+              <div class="date">2026/12/11</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- VIEW 2: SPLIT-SHELL AI WIZARD & SETTINGS -->
+  <section class="view-panel" id="view-wizard">
+    <div class="split-shell" role="dialog" aria-label="EasyTodo AI 接入向导与设置">
+      <!-- Left Sidebar (#F6F7F9) -->
+      <aside class="ss-sidebar">
+        <div class="ss-brand">
+          <img src="../assets/logo-symbol.png" alt="EasyTodo" />
+          <span class="ss-brand-name">EasyTodo</span>
+          <span class="ss-ver">v0.1.0</span>
+        </div>
+        <div class="ss-sep"></div>
+
+        <div class="ss-status-block">
+          <div class="ss-status-head">
+            <span class="glow-dot" id="wizGlowDot"></span>
+            <span class="ss-status-title" id="wizStatusTitle">已接入 3 个工具</span>
+          </div>
+          <div class="ss-status-sub" id="wizStatusSub">检测到 5 个本机 AI 工具</div>
+          <div class="ss-btn-stack">
+            <button class="btn-primary" id="btnApplySelected" type="button">一键接入所选 (2)</button>
+            <button class="btn-secondary" id="btnRescan" type="button">重新扫描</button>
+          </div>
+        </div>
+        <div class="ss-sep"></div>
+
+        <nav class="ss-nav" aria-label="设置导航">
+          <button class="ss-nav-item active" data-nav="clients" type="button">
+            <span>AI 工具接入</span>
+            <span class="ss-nav-meta" id="navConnectedMeta">3/5</span>
+          </button>
+          <button class="ss-nav-item" data-nav="general" type="button">
+            <span>常规设置</span>
+            <span class="ss-nav-meta" id="navHotkeyMeta">Alt+Shift+T</span>
+          </button>
+          <button class="ss-nav-item" data-nav="data" type="button">
+            <span>数据与导出</span>
+            <span class="ss-nav-meta">SQLite</span>
+          </button>
+        </nav>
+
+        <div class="ss-sep"></div>
+        <div class="ss-bottom">
+          <div class="ss-bottom-summary" id="updateSummary">当前已是最新版本</div>
+          <div class="ss-bottom-btns">
+            <button class="ss-ghost-btn" id="btnCheckUpdate" type="button">检查更新</button>
+            <button class="ss-ghost-btn danger" id="btnQuitDemo" type="button">退出</button>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Right Main Workspace (#FFFFFF) -->
+      <main class="ss-main">
+        <header class="ss-topbar">
+          <div class="ss-tabs" id="ssTopTabs"></div>
+          <div class="ss-top-right">
+            <button class="icon-btn" id="btnTopRefresh" type="button" title="刷新扫描 (F5)">
+              <img class="ui-icon" src="../assets/icons/refresh.png" alt="刷新" />
+            </button>
+            <button class="icon-btn" id="btnOpenBackups" type="button" title="查看配置备份目录">
+              <img class="ui-icon" src="../assets/icons/folder.png" alt="备份目录" />
+            </button>
+            <span class="win-divider" aria-hidden="true"></span>
+            <button class="win-ctrl" id="btnWinMin" type="button" title="最小化至托盘" aria-label="最小化">
+              <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"><line x1="2" y1="6" x2="10" y2="6"/></svg>
+            </button>
+            <button class="win-ctrl close" id="btnWinClose" type="button" title="关闭窗口" aria-label="关闭">
+              <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"><line x1="2.5" y1="2.5" x2="9.5" y2="9.5"/><line x1="9.5" y1="2.5" x2="2.5" y2="9.5"/></svg>
+            </button>
+          </div>
+        </header>
+
+        <div class="ss-content" id="ssContent"></div>
+
+        <footer class="ss-footer">
+          <span id="ssFooterLeft">Windows 11 · 安装路径稳定 · 写入前自动备份原配置</span>
+          <span class="ss-footer-status"><span class="dot"></span><span id="ssFooterRight">MCP 服务就绪</span></span>
+        </footer>
+      </main>
+    </div>
+  </section>
+
+  <!-- VIEW 3: BRAND LOGO & BANANA ICON SYSTEM -->
+  <section class="view-panel" id="view-brand">
+    <div class="brand-sheet">
+      <div class="bs-section">
+        <h3 class="bs-title">EasyTodo 极简几何 Logo（Nano Banana 生成 · 曜石黑 #16191F + 翡翠绿 #10B276）</h3>
+        <div class="bs-logo-grid">
+          <div class="bs-swatch">
+            <img class="logo-lg" src="../assets/logo-symbol.png" alt="应用内透明 Logo" />
+            <span class="bs-cap">应用内透明 Logo（纯白画布）</span>
+          </div>
+          <div class="bs-swatch gray">
+            <img class="logo-lg" src="../assets/logo-symbol.png" alt="侧栏透明 Logo" />
+            <span class="bs-cap">无底板直浮于 #F6F7F9 侧栏</span>
+          </div>
+          <div class="bs-swatch gray">
+            <img class="logo-lg" src="../assets/logo-app-icon.png" alt="系统应用图标" />
+            <span class="bs-cap">纯白超椭圆系统图标（ICO/PNG）</span>
+          </div>
+          <div class="bs-swatch dark">
+            <div class="tray-pair">
+              <img src="../assets/logo-app-icon.png" style="width:36px;height:36px" alt="深色任务栏应用图标" />
+              <img src="../assets/tray-dark-normal.png" alt="深色托盘常规" />
+              <img src="../assets/tray-dark-unread.png" alt="深色托盘未读" />
+            </div>
+            <span class="bs-cap">深色任务栏：超椭圆 + 托盘常规/未读</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="bs-section">
+        <h3 class="bs-title">UI / UX 线性小图标集（Nano Banana 生成 · 统一圆头单线描边透明提取）</h3>
+        <div class="bs-icons-grid">
+          <div class="bs-icon-cell"><img src="../assets/icons/bell.png" alt=""><span>通知开启</span></div>
+          <div class="bs-icon-cell"><img src="../assets/icons/bell-muted.png" alt=""><span>通知静音</span></div>
+          <div class="bs-icon-cell"><img src="../assets/icons/settings.png" alt=""><span>设置向导</span></div>
+          <div class="bs-icon-cell"><img src="../assets/icons/pin.png" alt=""><span>置顶</span></div>
+          <div class="bs-icon-cell"><img src="../assets/icons/undo.png" alt=""><span>撤销恢复</span></div>
+          <div class="bs-icon-cell"><img src="../assets/icons/refresh.png" alt=""><span>刷新扫描</span></div>
+          <div class="bs-icon-cell"><img src="../assets/icons/folder.png" alt=""><span>数据目录</span></div>
+          <div class="bs-icon-cell"><img src="../assets/icons/export.png" alt=""><span>导出文件</span></div>
+          <div class="bs-icon-cell"><img src="../assets/icons/trash.png" alt=""><span>删除</span></div>
+          <div class="bs-icon-cell"><img src="../assets/icons/search.png" alt=""><span>搜索历史</span></div>
+          <div class="bs-icon-cell"><img src="../assets/icons/ai-done.png" alt=""><span>AI 自动完结</span></div>
+          <div class="bs-icon-cell"><img src="../assets/icons/plus.png" alt=""><span>极速新建</span></div>
+        </div>
+      </div>
+
+      <div class="bs-section">
+        <h3 class="bs-title">第三方 AI 客户端官方透明图标（未安装自动灰度 + 45% 透明降权）</h3>
+        <div class="bs-third-row">
+          <span class="bs-third-item"><img src="../assets/third-party/t3code.svg" alt="">T3 Code</span>
+          <span class="bs-third-item"><img src="../assets/third-party/claude.svg" alt="">Claude Code</span>
+          <span class="bs-third-item"><img src="../assets/third-party/codex.svg" alt="">Codex</span>
+          <span class="bs-third-item"><img src="../assets/third-party/antigravity.svg" alt="">Antigravity</span>
+          <span class="bs-third-item"><img src="../assets/third-party/cursor.svg" alt="">Cursor</span>
+          <span class="bs-third-item dim"><img src="../assets/third-party/windsurf.svg" alt="">Windsurf（未安装）</span>
+          <span class="bs-third-item dim"><img src="../assets/third-party/vscode.svg" alt="">VS Code（未安装）</span>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+(() => {
+  const ASSETS = {
+    bell: '../assets/icons/bell.png',
+    bellMuted: '../assets/icons/bell-muted.png',
+    pin: '../assets/icons/pin.png',
+    trash: '../assets/icons/trash.png',
+    undo: '../assets/icons/undo.png',
+    aiDone: '../assets/icons/ai-done.png',
+    trayNormal: '../assets/tray-normal.png',
+    trayUnread: '../assets/tray-unread.png',
+    trayDarkNormal: '../assets/tray-dark-normal.png',
+    trayDarkUnread: '../assets/tray-dark-unread.png',
+    third: {
+      t3code: '../assets/third-party/t3code.svg',
+      claude: '../assets/third-party/claude.svg',
+      codex: '../assets/third-party/codex.svg',
+      antigravity: '../assets/third-party/antigravity.svg',
+      cursor: '../assets/third-party/cursor.svg',
+      windsurf: '../assets/third-party/windsurf.svg',
+      vscode: '../assets/third-party/vscode.svg',
+    }
+  };
+
+  let state = {
+    view: 'tray',
+    popoverOpen: true,
+    muted: false,
+    unreadTray: false,
+    taskbarLight: false,
+    taskbarStripEnabled: true,
+    taskbarIndex: 0,
+    taskbarFlash: null,
+    filter: '__all__',
+    editingId: null,
+    activeFocusKey: null,
+    historyOpen: false,
+    historyQuery: '',
+    wizNav: 'clients',
+    wizTab: 'scan',
+    hotkey: 'Alt+Shift+T',
+    recordingHotkey: false,
+    theme: 'system',
+    autoStart: true,
+    updateFound: false,
+    todos: [
+      { id: 't1', title: '修复登录超时自动重试逻辑', project: 'work-api', note: 'auth.rs 中 504 响应未触发指数退避重试，需补单测。', pinned: true, status: 'open', unread: false },
+      { id: 't2', title: '补充订单导出 CSV 字段校验', project: 'work-api', note: '', pinned: false, status: 'open', unread: false },
+      { id: 't3', title: '实现 Windows Named Pipe 本地事件通知', project: 'easytodo', note: 'MCP 写入 SQLite 后 150ms 超时推送桌面端刷新。', pinned: false, status: 'open', unread: false },
+      { id: 't4', title: '周三前回复张工关于测试环境域名确认', project: '', note: '来自飞书项目群截图：张工询问 staging 域名是否需要配置 HTTPS 证书。', pinned: false, status: 'open', unread: true }
+    ],
+    todayDone: [
+      { id: 'd1', title: '排查 WebSocket 断连后未重连问题', project: 'work-api', by: 'ai', reason: '已在 ws_client.rs 修复心跳超时重置并通过集成测试', time: '14:32' },
+      { id: 'd2', title: '确认安装目录固定到 LocalAppData', project: 'easytodo', by: 'manual', reason: '手动划掉', time: '11:08' }
+    ],
+    history: [
+      { id: 'h1', title: '梳理 EasyTodo 数据模型与反臃肿清单', project: 'easytodo', by: 'ai', reason: '已定稿写入 PRD.md 与 DECISIONS.md', date: '昨天' },
+      { id: 'h2', title: '优化导出接口内存峰值', project: 'work-api', by: 'ai', reason: '已改为流式分块写入，峰值下降 68%', date: '12/09' },
+      { id: 'h3', title: '整理周五版本发布变更记录', project: '', by: 'manual', reason: '手动划掉', date: '12/08' },
+      { id: 'h4', title: '修复 SQLite 并发写入锁等待超时', project: 'easytodo', by: 'ai', reason: '已启用 WAL 模式与 5000ms busy_timeout', date: '12/07' },
+      { id: 'h5', title: '同步给设计同学新图标尺寸要求', project: '', by: 'manual', reason: '手动划掉', date: '12/06' }
+    ],
+    clients: [
+      { id: 't3code', name: 'T3 Code', ver: 'v0.19', installed: true, connected: true, checked: true, status: 'ok', hint: '通过 T3 MCP 配置注册并部署 Skill' },
+      { id: 'claude', name: 'Claude Code', ver: 'v2.1', installed: true, connected: true, checked: true, status: 'ok', hint: '~/.claude.json · ~/.claude/skills/easytodo' },
+      { id: 'antigravity', name: 'Antigravity', ver: 'v2.0', installed: true, connected: true, checked: true, status: 'ok', hint: '~/.gemini/antigravity/mcp_config.json' },
+      { id: 'codex', name: 'Codex CLI', ver: 'v0.42', installed: true, connected: false, checked: true, status: 'pending', hint: '~/.codex/config.toml · ~/.codex/skills/easytodo' },
+      { id: 'cursor', name: 'Cursor', ver: 'v0.49', installed: true, connected: false, checked: true, status: 'warn', warnText: 'Skill 待更新', hint: '~/.cursor/mcp.json' },
+      { id: 'windsurf', name: 'Windsurf', ver: '', installed: false, connected: false, checked: false, status: 'missing', hint: '未检测到安装目录' },
+      { id: 'vscode', name: 'VS Code', ver: '', installed: false, connected: false, checked: false, status: 'missing', hint: '未检测到安装目录' }
+    ]
+  };
+
+  let simScreenshotStep = 0;
+
+  const $ = (sel) => document.querySelector(sel);
+  const esc = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+
+  function announce(msg) {
+    if (typeof document.ariaNotify === 'function') {
+      try { document.ariaNotify(msg); return; } catch {}
+    }
+    const el = $('#liveAnnouncer');
+    if (el) { el.textContent = ''; requestAnimationFrame(() => { el.textContent = msg; }); }
+  }
+
+  function nowTime() {
+    const d = new Date();
+    return `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
+  }
+
+  let tbFlashTimer = null;
+
+  function syncTrayIcon() {
+    if (state.taskbarLight) {
+      $('#trayIconImg').src = state.unreadTray ? ASSETS.trayUnread : ASSETS.trayNormal;
+    } else {
+      $('#trayIconImg').src = state.unreadTray ? ASSETS.trayDarkUnread : ASSETS.trayDarkNormal;
+    }
+  }
+
+  function setTrayUnread(val) {
+    state.unreadTray = val;
+    syncTrayIcon();
+  }
+
+  function getSortedOpenTodos() {
+    return state.todos.slice().sort((a, b) => Number(b.pinned) - Number(a.pinned));
+  }
+
+  function getTaskbarStripTarget() {
+    if (state.taskbarFlash) {
+      if (state.taskbarFlash.kind === 'complete' && state.taskbarFlash.undoId) {
+        if (state.todayDone.some((d) => d.id === state.taskbarFlash.undoId)) {
+          return { id: state.taskbarFlash.undoId, isDone: true, key: `done:${state.taskbarFlash.undoId}` };
+        }
+      }
+      if (state.taskbarFlash.kind === 'create' && state.taskbarFlash.todoId) {
+        if (state.todos.some((t) => t.id === state.taskbarFlash.todoId)) {
+          return { id: state.taskbarFlash.todoId, isDone: false, key: `open:${state.taskbarFlash.todoId}` };
+        }
+      }
+    }
+    const open = getSortedOpenTodos();
+    if (open.length === 0) return null;
+    const idx = ((state.taskbarIndex % open.length) + open.length) % open.length;
+    const cur = open[idx];
+    return { id: cur.id, isDone: false, key: `open:${cur.id}` };
+  }
+
+  function renderTaskbarStrip() {
+    const strip = $('#tbStrip');
+    const sep = $('#tbStripSep');
+    if (!strip) return;
+    strip.classList.toggle('is-hidden', !state.taskbarStripEnabled);
+    if (sep) sep.style.display = state.taskbarStripEnabled ? '' : 'none';
+    if (!state.taskbarStripEnabled) return;
+
+    strip.classList.remove('state-ai-done', 'state-empty');
+
+    if (state.taskbarFlash) {
+      const f = state.taskbarFlash;
+      if (f.kind === 'complete') {
+        strip.classList.add('state-ai-done');
+        strip.innerHTML = `
+          <span class="tb-check-btn" aria-hidden="true">
+            <img src="${ASSETS.aiDone}" style="width:14px;height:14px;display:block" alt="" />
+          </span>
+          <span class="tb-text-wrap">
+            <span class="tb-ai-badge">AI 已划掉</span>
+            <span class="tb-title">${esc(f.title)}</span>
+          </span>
+          ${f.undoId ? `<button class="tb-undo-btn" data-tb-undo="${esc(f.undoId)}" type="button">撤销</button>` : ''}
+        `;
+      } else {
+        strip.innerHTML = `
+          <span class="tb-check-btn" style="border-color:var(--accent)" aria-hidden="true"></span>
+          <span class="tb-text-wrap">
+            <span class="tb-ai-badge">AI 新建</span>
+            <span class="tb-title">${esc(f.title)}</span>
+          </span>
+        `;
+      }
+      return;
+    }
+
+    const open = getSortedOpenTodos();
+    if (open.length === 0) {
+      strip.classList.add('state-empty');
+      strip.innerHTML = `
+        <span class="tb-check-btn" aria-hidden="true">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="#10B276" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3.2 8.4 6.5 11.7 12.8 4.6"/></svg>
+        </span>
+        <span class="tb-text-wrap"><span class="tb-title">今日待办已清空</span></span>
+      `;
+      return;
+    }
+
+    state.taskbarIndex = ((state.taskbarIndex % open.length) + open.length) % open.length;
+    const cur = open[state.taskbarIndex];
+    strip.innerHTML = `
+      <button class="tb-check-btn" data-tb-check="${esc(cur.id)}" type="button" title="划掉此待办" aria-label="划掉：${esc(cur.title)}"></button>
+      <span class="tb-text-wrap">
+        <span class="tb-title">${esc(cur.title)}</span>
+      </span>
+      ${open.length > 1 ? `
+        <span class="tb-counter">${state.taskbarIndex + 1}/${open.length}</span>
+        <span class="tb-step-controls">
+          <button class="tb-mini-btn" data-tb-step="-1" type="button" title="上一条" aria-label="上一条">‹</button>
+          <button class="tb-mini-btn" data-tb-step="1" type="button" title="下一条" aria-label="下一条">›</button>
+        </span>
+      ` : ''}
+    `;
+  }
+
+  function flashTaskbarStrip(payload) {
+    state.taskbarFlash = payload;
+    renderTaskbarStrip();
+    clearTimeout(tbFlashTimer);
+    tbFlashTimer = setTimeout(() => {
+      if ($('#tbStrip')?.matches(':hover')) return;
+      state.taskbarFlash = null;
+      renderTaskbarStrip();
+    }, 3400);
+  }
+
+  function showToast({ kind, title, reason, project, undoId, todoId = null, sticky = false }) {
+    if (state.muted) return;
+    const stack = $('#toastStack');
+    const card = document.createElement('div');
+    card.className = `toast-card ${kind === 'create' ? 'kind-create' : ''}`;
+    if (Object.hasOwn(HTMLElement.prototype, 'popover')) {
+      card.setAttribute('data-manual-toast', 'true');
+    }
+
+    const kickerLabel = kind === 'create' ? 'AI 已记录待办' : 'AI 已自动划掉';
+    const kickerIcon = kind === 'create' ? '' : `<img src="${ASSETS.aiDone}" alt="" />`;
+    card.innerHTML = `
+      <div class="toast-top">
+        <span class="toast-kicker">${kickerIcon}${kickerLabel}${project ? ` <span class="toast-proj">· ${esc(project)}</span>` : ''}</span>
+        <button class="icon-btn" type="button" style="width:20px;height:20px" aria-label="关闭通知">
+          <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><line x1="2.5" y1="2.5" x2="9.5" y2="9.5"/><line x1="9.5" y1="2.5" x2="2.5" y2="9.5"/></svg>
+        </button>
+      </div>
+      <div class="toast-title">${esc(title)}</div>
+      <div class="toast-bottom">
+        <span class="toast-reason">${esc(reason)}</span>
+        ${undoId ? `<button class="ghost-text-btn" data-toast-undo="${esc(undoId)}" type="button" style="color:var(--text-primary)">撤销</button>` : ''}
+      </div>
+    `;
+
+    stack.prepend(card);
+    while (stack.children.length > 2) stack.lastElementChild.remove();
+
+    announce(`${kickerLabel}：${title}。${reason}${undoId ? '。可执行撤销。' : ''}`);
+
+    let timer = null;
+    const dismiss = () => {
+      if (card.classList.contains('is-exiting')) return;
+      card.classList.add('is-exiting');
+      setTimeout(() => card.remove(), 190);
+    };
+    const arm = () => {
+      if (sticky) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (card.matches(':hover') || card.contains(document.activeElement)) return;
+        dismiss();
+      }, 3400);
+    };
+
+    card.addEventListener('mouseenter', () => clearTimeout(timer));
+    card.addEventListener('mouseleave', arm);
+    card.addEventListener('focusin', () => clearTimeout(timer));
+    card.addEventListener('focusout', arm);
+    card.querySelector('[aria-label="关闭通知"]').addEventListener('click', dismiss);
+
+    const undoBtn = card.querySelector('[data-toast-undo]');
+    if (undoBtn) {
+      undoBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        reopenTodo(undoId);
+        dismiss();
+      });
+    }
+    card.style.cursor = 'pointer';
+    card.addEventListener('click', (e) => {
+      if (e.target.closest('button')) return;
+      if (undoId) {
+        focusTodoInPopover(undoId, true);
+      } else if (todoId && state.todos.some((t) => t.id === todoId)) {
+        focusTodoInPopover(todoId, false);
+      } else {
+        const firstOpen = getSortedOpenTodos()[0];
+        if (firstOpen) focusTodoInPopover(firstOpen.id, false);
+        else togglePopover(true);
+      }
+    });
+    arm();
+  }
+
+  function renderPopover() {
+    const open = getSortedOpenTodos();
+    $('#openCountLabel').textContent = open.length;
+
+    // Projects filter
+    const projects = [];
+    const counts = { __all__: open.length, __none__: 0 };
+    for (const t of open) {
+      if (t.project) {
+        if (!counts[t.project]) { counts[t.project] = 0; projects.push(t.project); }
+        counts[t.project]++;
+      } else {
+        counts.__none__++;
+      }
+    }
+
+    const filterBar = $('#filterBar');
+    if (projects.length === 0) {
+      filterBar.style.display = 'none';
+      state.filter = '__all__';
+    } else {
+      filterBar.style.display = 'flex';
+      if (state.filter !== '__all__' && state.filter !== '__none__' && !counts[state.filter]) {
+        state.filter = '__all__';
+      }
+      const tabs = [{ key: '__all__', label: '全部', cnt: counts.__all__ }]
+        .concat(projects.map((p) => ({ key: p, label: p, cnt: counts[p] })));
+      if (counts.__none__ > 0) tabs.push({ key: '__none__', label: '未分类', cnt: counts.__none__ });
+
+      $('#filterTabs').innerHTML = tabs.map((t) => `
+        <button class="filter-tab ${state.filter === t.key ? 'active' : ''}" data-filter="${esc(t.key)}" type="button">
+          ${esc(t.label)} <span class="cnt">${t.cnt}</span>
+        </button>
+      `).join('');
+      $('#resetFilterBtn').hidden = state.filter === '__all__';
+    }
+
+    const visibleOpen = open.filter((t) => {
+      if (state.filter === '__all__') return true;
+      if (state.filter === '__none__') return !t.project;
+      return t.project === state.filter;
+    });
+
+    const openList = $('#openList');
+    if (visibleOpen.length === 0) {
+      openList.innerHTML = `<div class="empty-state">当前没有未完成待办</div>`;
+    } else {
+      openList.innerHTML = visibleOpen.map((t) => {
+        const editing = state.editingId === t.id;
+        const focused = state.activeFocusKey === `open:${t.id}`;
+        return `
+          <div class="todo-item ${editing ? 'is-editing' : ''} ${focused ? 'is-focused' : ''} ${t.unread ? 'is-unread' : ''}" data-id="${esc(t.id)}" tabindex="-1">
+            <div class="todo-row">
+              <label class="cb-wrap" aria-label="完成待办：${esc(t.title)}">
+                <input class="cb-input" type="checkbox" data-check="${esc(t.id)}" />
+              </label>
+              <div class="todo-main" data-edit-toggle="${esc(t.id)}">
+                <span class="todo-title">${esc(t.title)}</span>
+                ${t.note ? `<span class="note-dot" title="包含备注"></span>` : ''}
+              </div>
+              <div class="todo-meta-right">
+                ${state.filter === '__all__' && t.project ? `<span class="proj-label">${esc(t.project)}</span>` : ''}
+                ${t.pinned ? `<img class="pin-mark" src="${ASSETS.pin}" alt="已置顶" title="已置顶" />` : ''}
+                <div class="row-hover-actions">
+                  <button class="icon-btn" data-pin="${esc(t.id)}" type="button" title="${t.pinned ? '取消置顶' : '置顶'}">
+                    <img class="ui-icon sm" src="${ASSETS.pin}" alt="置顶" />
+                  </button>
+                  <button class="icon-btn danger" data-del="${esc(t.id)}" type="button" title="删除">
+                    <img class="ui-icon sm" src="${ASSETS.trash}" alt="删除" />
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div class="inline-editor" ${editing ? '' : 'hidden'}>
+              <div class="inline-editor-inner">
+                <input class="inline-input" data-edit-title="${esc(t.id)}" value="${esc(t.title)}" placeholder="待办标题" />
+                <textarea class="inline-textarea" data-edit-note="${esc(t.id)}" placeholder="简短备注（截图来源或细节，可留空）">${esc(t.note)}</textarea>
+                <div class="inline-editor-foot">
+                  <input class="inline-proj-input" data-edit-proj="${esc(t.id)}" value="${esc(t.project)}" placeholder="项目标签" />
+                  <button class="ghost-text-btn" data-save-edit="${esc(t.id)}" type="button" style="color:var(--text-primary);font-weight:500">完成编辑</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // Today Done
+    const todayWrap = $('#todayDoneWrap');
+    if (state.todayDone.length === 0) {
+      todayWrap.style.display = 'none';
+    } else {
+      todayWrap.style.display = 'block';
+      $('#todayDoneHeader').textContent = `今日已完结 · ${state.todayDone.length}`;
+      $('#todayDoneList').innerHTML = state.todayDone.map((d) => `
+        <div class="done-item ${state.activeFocusKey === `done:${d.id}` ? 'is-focused' : ''}" data-done-id="${esc(d.id)}" tabindex="-1">
+          <div class="done-icon-box">
+            ${d.by === 'ai'
+              ? `<img src="${ASSETS.aiDone}" alt="AI 划掉" title="AI 自动划掉" />`
+              : `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#10B276" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="3.2 8.4 6.5 11.7 12.8 4.6"/></svg>`
+            }
+          </div>
+          <div class="done-body">
+            <div class="done-title">${esc(d.title)}</div>
+            <div class="done-reason">
+              ${d.by === 'ai' ? `<span class="ai-tag">AI</span> · ` : ''}${esc(d.reason)} <span class="time">· ${esc(d.time)}</span>
+            </div>
+          </div>
+          <button class="ghost-text-btn" data-reopen="${esc(d.id)}" type="button" title="撤销恢复为未完成">
+            <img class="ui-icon sm" src="${ASSETS.undo}" alt="" />撤销
+          </button>
+        </div>
+      `).join('');
+    }
+
+    // History
+    const q = state.historyQuery.trim().toLowerCase();
+    const filteredHistory = state.history.filter((h) =>
+      !q || h.title.toLowerCase().includes(q) || h.reason.toLowerCase().includes(q) || (h.project || '').toLowerCase().includes(q)
+    );
+    $('#historyCountLabel').textContent = `历史已完结 (${state.history.length})`;
+    $('#historyList').innerHTML = filteredHistory.length === 0
+      ? `<div class="empty-state" style="padding:18px">暂无匹配历史记录</div>`
+      : filteredHistory.map((h) => `
+          <div class="done-item">
+            <div class="done-icon-box">
+              ${h.by === 'ai'
+                ? `<img src="${ASSETS.aiDone}" alt="" />`
+                : `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#8E96A3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="3.2 8.4 6.5 11.7 12.8 4.6"/></svg>`
+              }
+            </div>
+            <div class="done-body">
+              <div class="done-title">${esc(h.title)}</div>
+              <div class="done-reason">${h.by === 'ai' ? `<span class="ai-tag">AI</span> · ` : ''}${esc(h.reason)} <span class="time">· ${esc(h.date)}</span></div>
+            </div>
+            <button class="ghost-text-btn" data-reopen-hist="${esc(h.id)}" type="button">恢复</button>
+          </div>
+        `).join('');
+    renderTaskbarStrip();
+  }
+
+  function completeTodo(id, by = 'manual', reason = '手动划掉') {
+    const idx = state.todos.findIndex((t) => t.id === id);
+    if (idx === -1) return null;
+    const [item] = state.todos.splice(idx, 1);
+    if (state.editingId === id) state.editingId = null;
+    if (state.activeFocusKey === `open:${id}`) state.activeFocusKey = null;
+    const doneItem = {
+      id: item.id,
+      title: item.title,
+      project: item.project,
+      note: item.note,
+      pinned: item.pinned,
+      by,
+      reason,
+      time: nowTime()
+    };
+    state.todayDone.unshift(doneItem);
+    renderPopover();
+    return doneItem;
+  }
+
+  function reopenTodo(id) {
+    let idx = state.todayDone.findIndex((d) => d.id === id);
+    if (idx !== -1) {
+      const [d] = state.todayDone.splice(idx, 1);
+      if (state.activeFocusKey === `done:${id}`) state.activeFocusKey = null;
+      state.todos.unshift({ id: d.id, title: d.title, project: d.project || '', note: d.note || '', pinned: !!d.pinned, status: 'open', unread: false });
+      renderPopover();
+      return;
+    }
+    idx = state.history.findIndex((h) => h.id === id);
+    if (idx !== -1) {
+      const [h] = state.history.splice(idx, 1);
+      state.todos.unshift({ id: h.id, title: h.title, project: h.project || '', note: '', pinned: false, status: 'open', unread: false });
+      renderPopover();
+    }
+  }
+
+  function focusTodoInPopover(id, isDone = false) {
+    if (!id) {
+      togglePopover(true);
+      return;
+    }
+    if (!isDone) {
+      const target = state.todos.find((t) => t.id === id);
+      if (target) {
+        const hiddenByFilter =
+          (state.filter === '__none__' && !!target.project) ||
+          (state.filter !== '__all__' && state.filter !== '__none__' && target.project !== state.filter);
+        if (hiddenByFilter) state.filter = '__all__';
+        target.unread = false;
+      }
+    }
+    state.activeFocusKey = `${isDone ? 'done' : 'open'}:${id}`;
+    if (!state.popoverOpen) {
+      state.popoverOpen = true;
+      $('#popoverWin').classList.remove('is-hidden');
+      $('#trayIconBtn').classList.add('is-active');
+      setTrayUnread(false);
+    }
+    renderPopover();
+
+    requestAnimationFrame(() => {
+      const sel = isDone ? `.done-item[data-done-id="${CSS.escape(id)}"]` : `.todo-item[data-id="${CSS.escape(id)}"]`;
+      const el = document.querySelector(sel);
+      const scroller = $('#popScroll');
+      if (el && scroller) {
+        const elRect = el.getBoundingClientRect();
+        const scRect = scroller.getBoundingClientRect();
+        const nextTop = scroller.scrollTop + (elRect.top - scRect.top) - (scroller.clientHeight / 2 - elRect.height / 2);
+        scroller.scrollTo({ top: Math.max(0, nextTop), behavior: 'smooth' });
+        el.focus({ preventScroll: true });
+      }
+    });
+  }
+
+  function handleTaskbarStripActivate() {
+    const target = getTaskbarStripTarget();
+    if (!target) {
+      togglePopover(!state.popoverOpen);
+      return;
+    }
+    if (!state.popoverOpen) {
+      focusTodoInPopover(target.id, target.isDone);
+      return;
+    }
+    if (state.activeFocusKey === target.key) {
+      togglePopover(false);
+      return;
+    }
+    focusTodoInPopover(target.id, target.isDone);
+  }
+
+  function togglePopover(force) {
+    state.popoverOpen = typeof force === 'boolean' ? force : !state.popoverOpen;
+    $('#popoverWin').classList.toggle('is-hidden', !state.popoverOpen);
+    $('#trayIconBtn').classList.toggle('is-active', state.popoverOpen);
+    if (state.popoverOpen) {
+      setTrayUnread(false);
+      setTimeout(() => $('#quickInput')?.focus(), 40);
+      setTimeout(() => {
+        let changed = false;
+        state.todos.forEach((t) => { if (t.unread) { t.unread = false; changed = true; } });
+        if (changed) renderPopover();
+      }, 2400);
+    } else {
+      state.activeFocusKey = null;
+      document.querySelectorAll('.is-focused').forEach((n) => n.classList.remove('is-focused'));
+    }
+  }
+
+  // Split-Shell Wizard Rendering
+  function renderWizard() {
+    const installed = state.clients.filter((c) => c.installed);
+    const connected = installed.filter((c) => c.connected);
+    const pendingChecked = installed.filter((c) => c.checked && (!c.connected || c.status === 'warn'));
+
+    $('#wizStatusTitle').textContent = connected.length > 0 ? `已接入 ${connected.length} 个工具` : '待接入 AI 工具';
+    $('#wizStatusSub').textContent = `检测到 ${installed.length} 个本机 AI 工具`;
+    $('#wizGlowDot').className = `glow-dot ${connected.length === 0 ? 'warn' : ''}`;
+    $('#navConnectedMeta').textContent = `${connected.length}/${installed.length}`;
+    $('#navHotkeyMeta').textContent = state.hotkey;
+
+    const applyBtn = $('#btnApplySelected');
+    if (pendingChecked.length > 0) {
+      applyBtn.textContent = `一键接入所选 (${pendingChecked.length})`;
+      applyBtn.disabled = false;
+    } else {
+      applyBtn.textContent = '所选均已接入';
+      applyBtn.disabled = true;
+    }
+
+    document.querySelectorAll('.ss-nav-item').forEach((el) => {
+      el.classList.toggle('active', el.dataset.nav === state.wizNav);
+    });
+
+    const tabsEl = $('#ssTopTabs');
+    const contentEl = $('#ssContent');
+
+    if (state.wizNav === 'clients') {
+      tabsEl.innerHTML = `
+        <button class="ss-tab ${state.wizTab === 'scan' ? 'active' : ''}" data-wiz-tab="scan" type="button">自动扫描 <span class="cnt">${installed.length}</span></button>
+        <button class="ss-tab ${state.wizTab === 'manual' ? 'active' : ''}" data-wiz-tab="manual" type="button">手动配置</button>
+      `;
+
+      if (state.wizTab === 'scan') {
+        contentEl.innerHTML = state.clients.map((c) => {
+          let statusHtml = '';
+          if (!c.installed) {
+            statusHtml = `<span class="status-cell muted">未检测到</span>`;
+          } else if (c.status === 'warn') {
+            statusHtml = `<span class="pill-warn"><span class="s-dot"></span>${esc(c.warnText)}</span>`;
+          } else if (c.connected) {
+            statusHtml = `<span class="status-cell ok"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3.2 8.4 6.5 11.7 12.8 4.6"/></svg>已接入</span>`;
+          } else {
+            statusHtml = `<span class="status-cell idle"><span class="s-dot"></span>待接入</span>`;
+          }
+
+          let actionHtml = '';
+          if (!c.installed) {
+            actionHtml = `<span style="font-size:11.5px;color:var(--text-muted)">—</span>`;
+          } else if (c.connected && c.status !== 'warn') {
+            actionHtml = `<button class="row-action-btn danger" data-client-unreg="${esc(c.id)}" type="button">取消接入</button>`;
+          } else {
+            actionHtml = `<button class="row-action-btn" data-client-reg="${esc(c.id)}" type="button" style="color:var(--text-primary);font-weight:500">${c.status === 'warn' ? '更新' : '接入'}</button>`;
+          }
+
+          return `
+            <div class="client-row ${c.installed ? '' : 'not-installed'}" title="${esc(c.hint)}">
+              <label class="cb-wrap" aria-label="选择 ${esc(c.name)}">
+                <input class="cb-input" type="checkbox" data-client-chk="${esc(c.id)}" ${c.checked ? 'checked' : ''} ${c.installed ? '' : 'disabled'} />
+              </label>
+              <div class="client-info">
+                <img class="client-logo" src="${ASSETS.third[c.id]}" alt="${esc(c.name)}" />
+                <div class="client-name-box">
+                  <div class="client-name">${esc(c.name)}${c.ver ? ` <span class="client-ver">${esc(c.ver)}</span>` : ''}</div>
+                </div>
+              </div>
+              <div>${statusHtml}</div>
+              <div style="text-align:right">${actionHtml}</div>
+            </div>
+          `;
+        }).join('');
+      } else {
+        const jsonText = JSON.stringify({
+          mcpServers: {
+            easytodo: {
+              command: "%LocalAppData%\\EasyTodo\\easytodo-mcp.exe",
+              args: []
+            }
+          }
+        }, null, 2);
+        contentEl.innerHTML = `
+          <div class="setting-row">
+            <div>
+              <div class="setting-label">标准 MCP 配置（stdio）</div>
+              <div class="setting-desc">适用于 Cherry Studio 及其他支持标准 MCP 协议的客户端</div>
+            </div>
+            <button class="row-action-btn" id="btnCopyMcp" type="button" style="color:var(--text-primary);font-weight:500">复制配置</button>
+          </div>
+          <pre class="code-block">${esc(jsonText)}</pre>
+          <div class="setting-row">
+            <div>
+              <div class="setting-label">配套 Skill 模板</div>
+              <div class="setting-desc">包含项目上下文核对、截图提炼与自动划掉规则</div>
+            </div>
+            <button class="row-action-btn" id="btnExportSkill" type="button" style="color:var(--text-primary);font-weight:500">导出 Skill</button>
+          </div>
+        `;
+      }
+    } else if (state.wizNav === 'general') {
+      tabsEl.innerHTML = `<button class="ss-tab active" type="button">常规设置</button>`;
+      contentEl.innerHTML = `
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">全局呼出快捷键</div>
+            <div class="setting-desc">任意窗口按下即可秒呼托盘面板并聚焦输入</div>
+          </div>
+          <button class="hotkey-btn ${state.recordingHotkey ? 'recording' : ''}" id="btnHotkey" type="button">${state.recordingHotkey ? '请按下组合键…' : esc(state.hotkey)}</button>
+        </div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">外观主题</div>
+            <div class="setting-desc">跟随 Windows 浅色 / 深色模式自动切换</div>
+          </div>
+          <div class="seg-ctrl">
+            <button class="seg-btn ${state.theme === 'system' ? 'active' : ''}" data-theme="system" type="button">跟随系统</button>
+            <button class="seg-btn ${state.theme === 'light' ? 'active' : ''}" data-theme="light" type="button">浅色</button>
+            <button class="seg-btn ${state.theme === 'dark' ? 'active' : ''}" data-theme="dark" type="button">深色</button>
+          </div>
+        </div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">任务栏嵌入式待办条</div>
+            <div class="setting-desc">紧贴系统托盘左侧透明常显当前首要待办与 AI 划掉反馈</div>
+          </div>
+          <input class="switch" type="checkbox" id="chkTaskbarStrip" ${state.taskbarStripEnabled ? 'checked' : ''} aria-label="开启任务栏嵌入式待办条" />
+        </div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">AI 自动变更提示条</div>
+            <div class="setting-desc">面板收起时右下角弹出 3 秒无焦点反馈卡片</div>
+          </div>
+          <input class="switch" type="checkbox" id="chkNotify" ${state.muted ? '' : 'checked'} aria-label="开启通知提示条" />
+        </div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">开机自动启动</div>
+            <div class="setting-desc">静默常驻系统托盘，不弹出主窗口</div>
+          </div>
+          <input class="switch" type="checkbox" id="chkAutoStart" ${state.autoStart ? 'checked' : ''} aria-label="开机自动启动" />
+        </div>
+      `;
+    } else {
+      tabsEl.innerHTML = `<button class="ss-tab active" type="button">数据与导出</button>`;
+      contentEl.innerHTML = `
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">本地数据目录</div>
+            <div class="setting-desc" title="%AppData%\\EasyTodo\\easytodo.db">默认用户数据目录（SQLite WAL 多会话安全读写）</div>
+          </div>
+          <div style="display:flex;gap:4px">
+            <button class="row-action-btn" id="btnOpenDataDir" type="button">打开目录</button>
+            <button class="row-action-btn" id="btnMoveDataDir" type="button" style="color:var(--text-primary);font-weight:500">迁移目录</button>
+          </div>
+        </div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">导出待办记录</div>
+            <div class="setting-desc">导出全部未完成与已完结条目（含 AI 完结说明）</div>
+          </div>
+          <div style="display:flex;gap:4px">
+            <button class="row-action-btn" id="btnExportMd" type="button" style="color:var(--text-primary);font-weight:500">导出 Markdown</button>
+            <button class="row-action-btn" id="btnExportJson" type="button">导出 JSON</button>
+          </div>
+        </div>
+      `;
+    }
+  }
+
+  function switchView(v) {
+    state.view = v;
+    document.querySelectorAll('.stage-tab').forEach((t) => {
+      const active = t.dataset.view === v;
+      t.classList.toggle('active', active);
+      t.setAttribute('aria-selected', String(active));
+    });
+    document.querySelectorAll('.view-panel').forEach((p) => p.classList.toggle('active', p.id === `view-${v}`));
+    $('#traySimActions').style.display = v === 'tray' ? 'flex' : 'none';
+    if (v === 'wizard') renderWizard();
+  }
+
+  // Event Bindings
+  document.querySelectorAll('.stage-tab').forEach((btn) => {
+    btn.addEventListener('click', () => switchView(btn.dataset.view));
+  });
+
+  $('#btnTogglePop').addEventListener('click', () => togglePopover());
+  $('#trayIconBtn').addEventListener('click', () => togglePopover());
+  $('#btnToggleTaskbarTheme').addEventListener('click', () => {
+    state.taskbarLight = !state.taskbarLight;
+    $('#winTaskbar').classList.toggle('is-light', state.taskbarLight);
+    $('#btnToggleTaskbarTheme').textContent = state.taskbarLight ? '深色任务栏' : '浅色任务栏';
+    syncTrayIcon();
+  });
+
+  // Taskbar Strip interactions (check inline, cycle prev/next, wheel scroll, undo, or open popover)
+  $('#tbStrip').addEventListener('click', (e) => {
+    const chk = e.target.closest('[data-tb-check]');
+    if (chk) {
+      e.stopPropagation();
+      completeTodo(chk.dataset.tbCheck, 'manual', '从任务栏划掉');
+      return;
+    }
+    const step = e.target.closest('[data-tb-step]');
+    if (step) {
+      e.stopPropagation();
+      state.taskbarIndex += Number(step.dataset.tbStep);
+      renderTaskbarStrip();
+      return;
+    }
+    const undo = e.target.closest('[data-tb-undo]');
+    if (undo) {
+      e.stopPropagation();
+      clearTimeout(tbFlashTimer);
+      state.taskbarFlash = null;
+      reopenTodo(undo.dataset.tbUndo);
+      return;
+    }
+    // Clicking the taskbar strip drives open/focus/switch-focus/close state machine via activeFocusKey
+    handleTaskbarStripActivate();
+  });
+
+  $('#tbStrip').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      $('#tbStrip').click();
+    }
+  });
+
+  $('#tbStrip').addEventListener('wheel', (e) => {
+    if (state.taskbarFlash || state.todos.length <= 1) return;
+    e.preventDefault();
+    state.taskbarIndex += e.deltaY > 0 ? 1 : -1;
+    renderTaskbarStrip();
+  }, { passive: false });
+
+  $('#tbStrip').addEventListener('mouseleave', () => {
+    if (state.taskbarFlash) {
+      clearTimeout(tbFlashTimer);
+      tbFlashTimer = setTimeout(() => {
+        state.taskbarFlash = null;
+        renderTaskbarStrip();
+      }, 1400);
+    }
+  });
+  $('#btnOpenSettings').addEventListener('click', () => switchView('wizard'));
+  $('#btnWinMin').addEventListener('click', () => switchView('tray'));
+  $('#btnWinClose').addEventListener('click', () => switchView('tray'));
+
+  $('#btnMute').addEventListener('click', () => {
+    state.muted = !state.muted;
+    $('#muteIcon').src = state.muted ? ASSETS.bellMuted : ASSETS.bell;
+    $('#btnMute').setAttribute('aria-pressed', String(state.muted));
+    $('#btnMute').title = state.muted ? '已静音通知（点击恢复）' : '静音后台通知提示';
+  });
+
+  // Quick Add
+  $('#quickAddForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const raw = $('#quickInput').value.trim();
+    if (!raw) return;
+    let project = state.filter !== '__all__' && state.filter !== '__none__' ? state.filter : '';
+    const match = raw.match(/(?:^|\s)#([^\s#]+)/);
+    let title = raw;
+    if (match) {
+      project = match[1];
+      title = raw.replace(match[0], '').trim();
+    }
+    if (!title) return;
+    state.todos.unshift({
+      id: 't_' + Date.now(),
+      title,
+      project,
+      note: '',
+      pinned: false,
+      status: 'open',
+      unread: false
+    });
+    $('#quickInput').value = '';
+    renderPopover();
+    $('#quickInput').focus();
+  });
+
+  // Filter click & reset
+  function syncFocusVisibilityWithFilter() {
+    if (!state.activeFocusKey || !state.activeFocusKey.startsWith('open:')) return;
+    const focusedId = state.activeFocusKey.slice(5);
+    const target = state.todos.find((t) => t.id === focusedId);
+    if (!target) {
+      state.activeFocusKey = null;
+      return;
+    }
+    const hiddenByFilter =
+      (state.filter === '__none__' && !!target.project) ||
+      (state.filter !== '__all__' && state.filter !== '__none__' && target.project !== state.filter);
+    if (hiddenByFilter) state.activeFocusKey = null;
+  }
+
+  $('#filterBar').addEventListener('click', (e) => {
+    const tab = e.target.closest('[data-filter]');
+    if (tab) {
+      const next = tab.dataset.filter;
+      state.filter = state.filter === next && next !== '__all__' ? '__all__' : next;
+      syncFocusVisibilityWithFilter();
+      renderPopover();
+      return;
+    }
+    if (e.target.closest('#resetFilterBtn')) {
+      state.filter = '__all__';
+      renderPopover();
+    }
+  });
+
+  // Open list delegation
+  $('#openList').addEventListener('change', (e) => {
+    const chk = e.target.closest('[data-check]');
+    if (chk && chk.checked) {
+      completeTodo(chk.dataset.check, 'manual', '手动划掉');
+    }
+  });
+
+  function saveInlineEdit(id) {
+    const t = state.todos.find((x) => x.id === id);
+    if (!t) return;
+    const titleEl = document.querySelector(`[data-edit-title="${id}"]`);
+    const noteEl = document.querySelector(`[data-edit-note="${id}"]`);
+    const projEl = document.querySelector(`[data-edit-proj="${id}"]`);
+    if (titleEl && titleEl.value.trim()) t.title = titleEl.value.trim();
+    if (noteEl) t.note = noteEl.value.trim();
+    if (projEl) t.project = projEl.value.trim();
+  }
+
+  $('#openList').addEventListener('click', (e) => {
+    const pinBtn = e.target.closest('[data-pin]');
+    if (pinBtn) {
+      const t = state.todos.find((x) => x.id === pinBtn.dataset.pin);
+      if (t) { t.pinned = !t.pinned; renderPopover(); }
+      return;
+    }
+    const delBtn = e.target.closest('[data-del]');
+    if (delBtn) {
+      const delId = delBtn.dataset.del;
+      state.todos = state.todos.filter((x) => x.id !== delId);
+      if (state.editingId === delId) state.editingId = null;
+      if (state.activeFocusKey === `open:${delId}`) state.activeFocusKey = null;
+      renderPopover();
+      return;
+    }
+    const saveBtn = e.target.closest('[data-save-edit]');
+    if (saveBtn) {
+      saveInlineEdit(saveBtn.dataset.saveEdit);
+      state.editingId = null;
+      renderPopover();
+      return;
+    }
+    const toggle = e.target.closest('[data-edit-toggle]');
+    if (toggle) {
+      const id = toggle.dataset.editToggle;
+      if (state.editingId && state.editingId !== id) saveInlineEdit(state.editingId);
+      state.editingId = state.editingId === id ? null : id;
+      renderPopover();
+    }
+  });
+
+  // Today done reopen
+  $('#todayDoneList').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-reopen]');
+    if (btn) reopenTodo(btn.dataset.reopen);
+  });
+
+  // History accordion with intrinsic-size animation & aria-expanded sync
+  $('#historyTrigger').addEventListener('click', () => {
+    state.historyOpen = !state.historyOpen;
+    const trigger = $('#historyTrigger');
+    const body = $('#historyBody');
+    trigger.setAttribute('aria-expanded', String(state.historyOpen));
+    if (state.historyOpen) {
+      body.hidden = false;
+      requestAnimationFrame(() => body.classList.add('is-open'));
+    } else {
+      body.classList.remove('is-open');
+      const transitions = body.getAnimations().filter((a) => a instanceof CSSTransition);
+      Promise.allSettled(transitions.map((t) => t.finished)).then(() => {
+        if (!state.historyOpen) body.hidden = true;
+      });
+    }
+  });
+
+  $('#historySearch').addEventListener('input', (e) => {
+    state.historyQuery = e.target.value;
+    renderPopover();
+  });
+
+  $('#btnClearHistory').addEventListener('click', () => {
+    state.history = [];
+    renderPopover();
+  });
+
+  $('#historyList').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-reopen-hist]');
+    if (btn) reopenTodo(btn.dataset.reopenHist);
+  });
+
+  // Simulation Triggers: AI Auto-Complete & Screenshot -> AI Add
+  $('#btnSimComplete').addEventListener('click', () => {
+    const target = state.todos.find((t) => t.project) || state.todos[0];
+    if (!target) {
+      showToast({ kind: 'complete', title: '当前已无未完成待办', reason: '先在顶部输入栏新增一条后再测试自动划掉', project: '' });
+      return;
+    }
+    const reasons = [
+      '已在本次会话完成修复并通过单元测试',
+      '已补齐校验逻辑且验证边界用例通过',
+      '已完成实现并同步更新配置'
+    ];
+    const reason = reasons[Math.floor(Math.random() * reasons.length)];
+    const done = completeTodo(target.id, 'ai', reason);
+    if (!state.popoverOpen) setTrayUnread(true);
+    flashTaskbarStrip({ kind: 'complete', title: done.title, undoId: done.id });
+    showToast({ kind: 'complete', title: done.title, reason: done.reason, project: done.project, undoId: done.id });
+  });
+
+  $('#btnSimScreenshot').addEventListener('click', () => {
+    const batches = [
+      [
+        { title: '明早 10 点前给前端提供新分页接口字段', project: 'work-api', note: '来自微信群截图（李明）：结算列表接口需要补充 total_amount 字段。' },
+        { title: '核对 12 月测试服务器续费配置', project: '', note: '来自飞书消息截图（运维组）：需确认是否继续保留 4C8G 规格。' }
+      ],
+      [
+        { title: '补充安装包卸载时可选清理 MCP 配置开关', project: 'easytodo', note: '来自需求讨论截图：保持卸载干净不留残留。' }
+      ]
+    ];
+    const batch = batches[simScreenshotStep % batches.length];
+    simScreenshotStep++;
+    const createdIds = [];
+    batch.forEach((b, i) => {
+      const newId = 'ai_' + Date.now() + '_' + i;
+      createdIds.push(newId);
+      state.todos.unshift({
+        id: newId,
+        title: b.title,
+        project: b.project,
+        note: b.note,
+        pinned: false,
+        status: 'open',
+        unread: true
+      });
+    });
+    renderPopover();
+    if (!state.popoverOpen) setTrayUnread(true);
+    flashTaskbarStrip({
+      kind: 'create',
+      todoId: createdIds[0],
+      title: batch.length > 1 ? `新增 ${batch.length} 条 · ${batch[0].title}` : batch[0].title
+    });
+    showToast({
+      kind: 'create',
+      todoId: createdIds[0],
+      title: batch.length > 1 ? `从消息截图提炼 ${batch.length} 条待办` : batch[0].title,
+      reason: batch.length > 1 ? `${batch[0].title} 等` : batch[0].note,
+      project: batch[0].project
+    });
+  });
+
+  // Wizard Interactions
+  document.querySelectorAll('.ss-nav-item').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.wizNav = btn.dataset.nav;
+      state.recordingHotkey = false;
+      renderWizard();
+    });
+  });
+
+  $('#ssTopTabs').addEventListener('click', (e) => {
+    const tab = e.target.closest('[data-wiz-tab]');
+    if (tab) { state.wizTab = tab.dataset.wizTab; renderWizard(); }
+  });
+
+  $('#btnApplySelected').addEventListener('click', () => {
+    let count = 0;
+    state.clients.forEach((c) => {
+      if (c.installed && c.checked && (!c.connected || c.status === 'warn')) {
+        c.connected = true;
+        c.status = 'ok';
+        c.warnText = '';
+        count++;
+      }
+    });
+    $('#ssFooterRight').textContent = count > 0 ? `已完成 ${count} 项接入并备份原配置` : 'MCP 服务就绪';
+    renderWizard();
+  });
+
+  function doRescan() {
+    $('#ssFooterRight').textContent = '正在扫描本机 AI 工具…';
+    setTimeout(() => {
+      $('#ssFooterRight').textContent = '扫描完成 · MCP 服务就绪';
+      renderWizard();
+    }, 320);
+  }
+  $('#btnRescan').addEventListener('click', doRescan);
+  $('#btnTopRefresh').addEventListener('click', doRescan);
+
+  $('#btnCheckUpdate').addEventListener('click', () => {
+    state.updateFound = !state.updateFound;
+    const btn = $('#btnCheckUpdate');
+    if (state.updateFound) {
+      btn.textContent = '更新 v0.2.0';
+      btn.classList.add('btn-accent-solid');
+      $('#updateSummary').textContent = '发现新版本 v0.2.0';
+    } else {
+      btn.textContent = '检查更新';
+      btn.classList.remove('btn-accent-solid');
+      $('#updateSummary').textContent = '当前已是最新版本';
+    }
+  });
+
+  $('#ssContent').addEventListener('change', (e) => {
+    const chk = e.target.closest('[data-client-chk]');
+    if (chk) {
+      const c = state.clients.find((x) => x.id === chk.dataset.clientChk);
+      if (c) { c.checked = chk.checked; renderWizard(); }
+      return;
+    }
+    if (e.target.id === 'chkTaskbarStrip') {
+      state.taskbarStripEnabled = e.target.checked;
+      renderTaskbarStrip();
+    }
+    if (e.target.id === 'chkNotify') {
+      state.muted = !e.target.checked;
+      $('#muteIcon').src = state.muted ? ASSETS.bellMuted : ASSETS.bell;
+    }
+    if (e.target.id === 'chkAutoStart') {
+      state.autoStart = e.target.checked;
+    }
+  });
+
+  $('#ssContent').addEventListener('click', (e) => {
+    const reg = e.target.closest('[data-client-reg]');
+    if (reg) {
+      const c = state.clients.find((x) => x.id === reg.dataset.clientReg);
+      if (c) { c.connected = true; c.checked = true; c.status = 'ok'; c.warnText = ''; $('#ssFooterRight').textContent = `已接入 ${c.name}`; renderWizard(); }
+      return;
+    }
+    const unreg = e.target.closest('[data-client-unreg]');
+    if (unreg) {
+      const c = state.clients.find((x) => x.id === unreg.dataset.clientUnreg);
+      if (c) { c.connected = false; c.checked = false; c.status = 'pending'; $('#ssFooterRight').textContent = `已取消 ${c.name} 接入`; renderWizard(); }
+      return;
+    }
+    const themeBtn = e.target.closest('[data-theme]');
+    if (themeBtn) { state.theme = themeBtn.dataset.theme; renderWizard(); return; }
+    if (e.target.id === 'btnHotkey') {
+      state.recordingHotkey = !state.recordingHotkey;
+      renderWizard();
+      return;
+    }
+    if (e.target.id === 'btnCopyMcp') {
+      $('#ssFooterRight').textContent = '已复制标准 MCP 配置';
+      return;
+    }
+    if (e.target.id === 'btnExportSkill') {
+      $('#ssFooterRight').textContent = '已导出 SKILL.md 模板';
+      return;
+    }
+    if (e.target.id === 'btnExportMd') {
+      $('#ssFooterRight').textContent = '已导出 EasyTodo-2026-12-11.md';
+      return;
+    }
+    if (e.target.id === 'btnExportJson') {
+      $('#ssFooterRight').textContent = '已导出 EasyTodo-2026-12-11.json';
+      return;
+    }
+  });
+
+  // Keyboard shortcuts (Esc cascade, F5 rescan, Hotkey recording)
+  document.addEventListener('keydown', (e) => {
+    if (state.recordingHotkey) {
+      e.preventDefault();
+      if (['Control','Alt','Shift','Meta'].includes(e.key)) return;
+      const parts = [];
+      if (e.ctrlKey) parts.push('Ctrl');
+      if (e.altKey) parts.push('Alt');
+      if (e.shiftKey) parts.push('Shift');
+      parts.push(e.key.length === 1 ? e.key.toUpperCase() : e.key);
+      state.hotkey = parts.join('+');
+      state.recordingHotkey = false;
+      renderWizard();
+      return;
+    }
+    if (e.key === 'F5' && state.view === 'wizard') {
+      e.preventDefault();
+      doRescan();
+      return;
+    }
+    if (e.key === 'Escape' && state.view === 'tray') {
+      if (state.editingId) {
+        saveInlineEdit(state.editingId);
+        state.editingId = null;
+        renderPopover();
+      } else if (state.filter !== '__all__') {
+        state.filter = '__all__';
+        renderPopover();
+      } else if (state.popoverOpen) {
+        togglePopover(false);
+      }
+    }
+  });
+
+  // Click on desktop stage outside popover simulates blur-to-hide
+  $('#desktopStage').addEventListener('click', (e) => {
+    if (!state.popoverOpen) return;
+    if (e.target.closest('#popoverWin') || e.target.closest('#trayIconBtn') || e.target.closest('#tbStrip') || e.target.closest('#toastStack')) return;
+    togglePopover(false);
+  });
+
+  // Initial render + show one live sample AI auto-complete toast on stage
+  renderPopover();
+  renderWizard();
+  showToast({
+    kind: 'complete',
+    title: '排查 WebSocket 断连后未重连问题',
+    reason: '已在 ws_client.rs 修复心跳超时重置并通过集成测试',
+    project: 'work-api',
+    undoId: 'd1',
+    sticky: true
+  });
+})();
+</script>
+</body>
+</html>
