@@ -22,11 +22,9 @@ Zero built-in models · Zero API keys · Transparent taskbar strip · Native MCP
 
 <br />
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/showcase-dark.png" />
-  <source media="(prefers-color-scheme: light)" srcset="assets/showcase-light.png" />
-  <img src="assets/showcase-light.png" alt="EasyTodo UI Showcase: AI Integrations Hub, Tray Popover, Auto-Complete Toast, and Transparent Taskbar Strip" width="100%" />
-</picture>
+<img src="assets/showcase-light.png" alt="EasyTodo UI Showcase (Light Theme)" width="100%" />
+
+<img src="assets/showcase-dark.png" alt="EasyTodo UI Showcase (Dark Theme)" width="100%" />
 
 ---
 
@@ -77,11 +75,9 @@ First launch opens **AI Integrations** (reopen anytime from the tray menu or pop
 
 ## UI & Interaction
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/interaction-dark.png" />
-  <source media="(prefers-color-scheme: light)" srcset="assets/interaction-light.png" />
-  <img src="assets/interaction-light.png" alt="EasyTodo Core Interaction Flow: Upward Stacked Default, Hover Expansion & Drag Reorder, Tri-Tone 6px Halftone Waves" width="100%" />
-</picture>
+<img src="assets/interaction-light.png" alt="EasyTodo Core Interaction Flow (Light Theme)" width="100%" />
+
+<img src="assets/interaction-dark.png" alt="EasyTodo Core Interaction Flow (Dark Theme)" width="100%" />
 
 ### 1. Transparent Taskbar Strip
 

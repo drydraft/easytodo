@@ -22,11 +22,9 @@
 
 <br />
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/showcase-dark.png" />
-  <source media="(prefers-color-scheme: light)" srcset="assets/showcase-light.png" />
-  <img src="assets/showcase-light.png" alt="EasyTodo UI 全景：AI 工具接入中心、托盘主面板、AI 自动完成轻提示弹窗、Windows 任务栏透明待办条" width="100%" />
-</picture>
+<img src="assets/showcase-light.png" alt="EasyTodo 浅色主题 UI 全景" width="100%" />
+
+<img src="assets/showcase-dark.png" alt="EasyTodo 深色主题 UI 全景" width="100%" />
 
 ---
 
@@ -77,11 +75,9 @@
 
 ## 界面与交互
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/interaction-dark.png" />
-  <source media="(prefers-color-scheme: light)" srcset="assets/interaction-light.png" />
-  <img src="assets/interaction-light.png" alt="EasyTodo 核心交互三联图：向上堆叠默认态、悬停自然撑开与拖拽排序、三色 6px 点阵波" width="100%" />
-</picture>
+<img src="assets/interaction-light.png" alt="EasyTodo 核心交互三联图（浅色主题）" width="100%" />
+
+<img src="assets/interaction-dark.png" alt="EasyTodo 核心交互三联图（深色主题）" width="100%" />
 
 ### 1. 任务栏透明待办条
 
