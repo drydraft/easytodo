@@ -18,32 +18,33 @@ impl ScreenRect {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TaskbarGeometry {
-    pub shell_rect: ScreenRect,
-    pub tray_rect: ScreenRect,
-    pub work_area: ScreenRect,
-    pub taskbar_light: bool,
-}
-
 #[cfg(windows)]
 mod imp {
     use super::*;
+    use std::cell::Cell;
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Foundation::{HWND, RECT};
     use windows_sys::Win32::Graphics::Dwm::{
         DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
     };
+    use windows_sys::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONULL,
+    };
     use windows_sys::Win32::System::Registry::{
         RegCloseKey, RegDeleteValueW, RegGetValueW, RegOpenKeyExW, RegSetValueExW, HKEY,
         HKEY_CURRENT_USER, KEY_SET_VALUE, REG_SZ, RRF_RT_REG_DWORD,
     };
+    use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        FindWindowExW, FindWindowW, GetWindowLongPtrW, GetWindowRect, SetWindowLongPtrW,
-        SetWindowPos, SystemParametersInfoW, GWL_EXSTYLE, HWND_TOPMOST, SPI_GETWORKAREA,
-        SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, WS_EX_APPWINDOW,
-        WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+        FindWindowExW, FindWindowW, GetClassNameW, GetDesktopWindow, GetForegroundWindow,
+        GetShellWindow, GetWindow, GetWindowLongPtrW, GetWindowRect, IsWindow, IsWindowVisible,
+        SetWindowLongPtrW, SetWindowPos, ShowWindow, SystemParametersInfoW, EVENT_OBJECT_REORDER,
+        EVENT_SYSTEM_CAPTUREEND, EVENT_SYSTEM_CAPTURESTART, EVENT_SYSTEM_FOREGROUND, GWL_EXSTYLE,
+        GWL_STYLE, GW_HWNDNEXT, HWND_TOPMOST, SPI_GETWORKAREA, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+        SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE,
+        WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
+        WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_VISIBLE,
     };
 
     fn wide(s: &str) -> Vec<u16> {
@@ -130,20 +131,38 @@ mod imp {
         rect_to_screen(rc)
     }
 
-    pub fn query_taskbar_geometry() -> Option<TaskbarGeometry> {
-        let shell_cls = wide("Shell_TrayWnd");
+    fn primary_taskbar() -> HWND {
+        unsafe { FindWindowW(wide("Shell_TrayWnd").as_ptr(), std::ptr::null()) }
+    }
+
+    fn taskbar_strip_rect(shell: HWND, scale_factor: f64) -> Option<ScreenRect> {
         let tray_cls = wide("TrayNotifyWnd");
-        let shell = unsafe { FindWindowW(shell_cls.as_ptr(), std::ptr::null()) };
-        if shell.is_null() {
+        if shell.is_null() || unsafe { IsWindowVisible(shell) } == 0 {
             return None;
         }
-        let mut shell_rc = RECT {
-            left: 0,
-            top: 0,
-            right: 0,
-            bottom: 0,
-        };
-        if unsafe { GetWindowRect(shell, &mut shell_rc) } == 0 {
+        let mut shell_rect = unsafe { std::mem::zeroed() };
+        if unsafe { GetWindowRect(shell, &mut shell_rect) } == 0 {
+            return None;
+        }
+        let shell_rect = rect_to_screen(shell_rect);
+        if shell_rect.height() < (24.0 * scale_factor).round() as i32
+            || shell_rect.width() <= shell_rect.height()
+        {
+            return None;
+        }
+
+        let monitor = unsafe { MonitorFromWindow(shell, MONITOR_DEFAULTTONULL) };
+        let mut info: MONITORINFO = unsafe { std::mem::zeroed() };
+        info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        if monitor.is_null() || unsafe { GetMonitorInfoW(monitor, &mut info) } == 0 {
+            return None;
+        }
+        let screen = rect_to_screen(info.rcMonitor);
+        if shell_rect.top < screen.top || shell_rect.bottom > screen.bottom {
+            // Explorer moves an auto-hidden taskbar beyond the monitor edge.
+            return None;
+        }
+        if is_fullscreen_on_monitor(shell, monitor, screen) {
             return None;
         }
 
@@ -155,59 +174,290 @@ mod imp {
                 std::ptr::null(),
             )
         };
-        let mut tray_rc = shell_rc;
-        if !tray.is_null() {
-            let _ = unsafe { GetWindowRect(tray, &mut tray_rc) };
+        let mut tray_rect = unsafe { std::mem::zeroed::<RECT>() };
+        let tray_left = if !tray.is_null() && unsafe { GetWindowRect(tray, &mut tray_rect) } != 0 {
+            tray_rect.left.min(shell_rect.right)
         } else {
-            tray_rc.left = (shell_rc.right - 220).max(shell_rc.left);
+            shell_rect.right - (220.0 * scale_factor).round() as i32
+        };
+
+        let gap_right = (6.0 * scale_factor).round() as i32;
+        let reserved_left = (140.0 * scale_factor).round() as i32;
+        let right = tray_left - gap_right;
+        let width = ((268.0 * scale_factor).round() as i32)
+            .min(right - shell_rect.left - reserved_left);
+        if width < (160.0 * scale_factor).round() as i32 {
+            return None;
         }
 
-        Some(TaskbarGeometry {
-            shell_rect: rect_to_screen(shell_rc),
-            tray_rect: rect_to_screen(tray_rc),
-            work_area: query_work_area(),
-            taskbar_light: is_taskbar_light(),
+        let pad = (4.0 * scale_factor).round() as i32;
+        let height = (shell_rect.height() - 2 * pad)
+            .max((28.0 * scale_factor).round() as i32)
+            .min(shell_rect.height());
+        let top = shell_rect.top + (shell_rect.height() - height) / 2;
+        Some(ScreenRect {
+            left: right - width,
+            top,
+            right,
+            bottom: top + height,
         })
     }
 
-    /// Position the transparent taskbar todo strip immediately to the left of TrayNotifyWnd.
-    /// Uses physical screen pixels directly for crisp DPI-accurate alignment.
-    pub fn position_taskbar_strip(hwnd_raw: isize, scale_factor: f64) -> Option<TaskbarGeometry> {
-        let geo = query_taskbar_geometry()?;
-        let shell_h = geo.shell_rect.height();
-        if shell_h <= 0 || geo.shell_rect.width() <= 0 {
-            return Some(geo);
+    fn window_class_name(hwnd: HWND) -> String {
+        let mut buf = [0u16; 128];
+        let len = unsafe { GetClassNameW(hwnd, buf.as_mut_ptr(), buf.len() as i32) };
+        if len <= 0 {
+            String::new()
+        } else {
+            String::from_utf16_lossy(&buf[..len as usize])
         }
+    }
 
-        // Only dock automatically when taskbar is horizontal (bottom or top)
-        if geo.shell_rect.width() < geo.shell_rect.height() {
-            return Some(geo);
+    fn is_fullscreen_on_monitor(
+        shell: HWND,
+        monitor: windows_sys::Win32::Graphics::Gdi::HMONITOR,
+        screen: ScreenRect,
+    ) -> bool {
+        let fg = unsafe { GetForegroundWindow() };
+        if fg.is_null()
+            || fg == shell
+            || fg == unsafe { GetDesktopWindow() }
+            || fg == unsafe { GetShellWindow() }
+        {
+            return false;
         }
+        let is_own_window = ORDER_WATCH
+            .try_with(|w| {
+                fg == w.strip.get() || fg == w.popover.get() || fg == w.toast.get()
+            })
+            .unwrap_or(false);
+        if is_own_window {
+            return false;
+        }
+        if unsafe { IsWindowVisible(fg) } == 0
+            || (unsafe { GetWindowLongPtrW(fg, GWL_STYLE) } & WS_VISIBLE as isize) == 0
+        {
+            return false;
+        }
+        let cls = window_class_name(fg);
+        if matches!(
+            cls.as_str(),
+            "Progman"
+                | "WorkerW"
+                | "Shell_TrayWnd"
+                | "Shell_SecondaryTrayWnd"
+                | "TopLevelWindowForOverflowXamlIsland"
+                | "NotifyIconOverflowWindow"
+                | "Windows.UI.Core.CoreWindow"
+                | "XamlExplorerHostIslandWindow"
+        ) {
+            return false;
+        }
+        if unsafe { MonitorFromWindow(fg, MONITOR_DEFAULTTONULL) } != monitor {
+            return false;
+        }
+        let mut rc = unsafe { std::mem::zeroed::<RECT>() };
+        if unsafe { GetWindowRect(fg, &mut rc) } == 0 {
+            return false;
+        }
+        rc.left <= screen.left
+            && rc.top <= screen.top
+            && rc.right >= screen.right
+            && rc.bottom >= screen.bottom
+    }
 
-        let desired_w = (268.0 * scale_factor).round() as i32;
-        let max_avail = (geo.tray_rect.left - geo.shell_rect.left - (140.0 * scale_factor) as i32)
-            .clamp((160.0 * scale_factor) as i32, desired_w);
-        let strip_w = desired_w.min(max_avail);
-        let pad_v = (4.0 * scale_factor).round() as i32;
-        let strip_h = (shell_h - pad_v * 2).max(28);
-        let gap_right = (6.0 * scale_factor).round() as i32;
+    fn is_window_above(upper: HWND, lower: HWND) -> bool {
+        if upper.is_null() || lower.is_null() || upper == lower {
+            return false;
+        }
+        unsafe {
+            let ex = GetWindowLongPtrW(upper, GWL_EXSTYLE);
+            if (ex & WS_EX_TOPMOST as isize) == 0 {
+                return false;
+            }
+            let mut cur = GetWindow(upper, GW_HWNDNEXT);
+            for _ in 0..512 {
+                if cur.is_null() {
+                    return false;
+                }
+                if cur == lower {
+                    return true;
+                }
+                cur = GetWindow(cur, GW_HWNDNEXT);
+            }
+        }
+        false
+    }
 
-        let x = (geo.tray_rect.left - strip_w - gap_right).max(geo.shell_rect.left + 8);
-        let y = geo.shell_rect.top + (shell_h - strip_h) / 2;
+    fn raise_overlays_above_strip() {
+        let _ = ORDER_WATCH.try_with(|watch| {
+            for overlay in [watch.popover.get(), watch.toast.get()] {
+                unsafe {
+                    if !overlay.is_null()
+                        && IsWindow(overlay) != 0
+                        && IsWindowVisible(overlay) != 0
+                    {
+                        SetWindowPos(
+                            overlay,
+                            HWND_TOPMOST,
+                            0,
+                            0,
+                            0,
+                            0,
+                            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
+                        );
+                    }
+                }
+            }
+        });
+    }
 
+    struct TaskbarOrderWatch {
+        strip: Cell<HWND>,
+        popover: Cell<HWND>,
+        toast: Cell<HWND>,
+        hooks: [HWINEVENTHOOK; 4],
+    }
+
+    impl Drop for TaskbarOrderWatch {
+        fn drop(&mut self) {
+            for hook in self.hooks {
+                if !hook.is_null() {
+                    unsafe { UnhookWinEvent(hook) };
+                }
+            }
+        }
+    }
+
+    // Out-of-context events are delivered on the installing UI thread.
+    thread_local! {
+        static ORDER_WATCH: TaskbarOrderWatch = TaskbarOrderWatch {
+            strip: Cell::new(std::ptr::null_mut()),
+            popover: Cell::new(std::ptr::null_mut()),
+            toast: Cell::new(std::ptr::null_mut()),
+            hooks: [
+                EVENT_SYSTEM_FOREGROUND,
+                EVENT_OBJECT_REORDER,
+                EVENT_SYSTEM_CAPTURESTART,
+                EVENT_SYSTEM_CAPTUREEND,
+            ]
+            .map(|event| unsafe {
+                SetWinEventHook(
+                    event,
+                    event,
+                    std::ptr::null_mut(),
+                    Some(on_shell_order_change),
+                    0,
+                    0,
+                    WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
+                )
+            }),
+        };
+    }
+
+    pub fn watch_taskbar_order(
+        strip_hwnd: isize,
+        popover_hwnd: Option<isize>,
+        toast_hwnd: Option<isize>,
+    ) {
+        ORDER_WATCH.with(|watch| {
+            watch.strip.set(strip_hwnd as HWND);
+            if let Some(h) = popover_hwnd {
+                watch.popover.set(h as HWND);
+            }
+            if let Some(h) = toast_hwnd {
+                watch.toast.set(h as HWND);
+            }
+        });
+    }
+
+    unsafe extern "system" fn on_shell_order_change(
+        _: HWINEVENTHOOK,
+        event: u32,
+        changed: HWND,
+        _: i32,
+        _: i32,
+        _: u32,
+        _: u32,
+    ) {
+        let shell = primary_taskbar();
+        // Ignore reordering of unrelated child controls; keep desktop & taskbar reorders.
+        if event == EVENT_OBJECT_REORDER
+            && !changed.is_null()
+            && changed != GetDesktopWindow()
+            && changed != shell
+        {
+            return;
+        }
+        let Ok(strip) = ORDER_WATCH.try_with(|watch| watch.strip.get()) else {
+            return;
+        };
+        if strip.is_null() || IsWindowVisible(strip) == 0 {
+            return;
+        }
+        if !shell.is_null() && IsWindowVisible(shell) != 0 && !is_window_above(strip, shell) {
+            SetWindowPos(
+                strip,
+                HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
+            );
+            raise_overlays_above_strip();
+        }
+    }
+
+    pub fn sync_taskbar_strip(hwnd_raw: isize, scale_factor: f64, enabled: bool) {
         let hwnd = hwnd_raw as HWND;
+        let visible = unsafe { IsWindowVisible(hwnd) } != 0;
+        let shell = primary_taskbar();
+        let bounds = if enabled { taskbar_strip_rect(shell, scale_factor) } else { None };
+        let Some(bounds) = bounds else {
+            if visible {
+                unsafe { ShowWindow(hwnd, SW_HIDE) };
+            }
+            return;
+        };
+
+        let mut current = unsafe { std::mem::zeroed() };
+        let positioned = visible
+            && unsafe { GetWindowRect(hwnd, &mut current) } != 0
+            && rect_to_screen(current) == bounds;
+        let needs_raise = !visible || !is_window_above(hwnd, shell);
+        if positioned && !needs_raise {
+            return;
+        }
+
+        let mut flags = SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+        if !visible {
+            flags |= SWP_SHOWWINDOW;
+        }
+        if positioned {
+            flags |= SWP_NOMOVE | SWP_NOSIZE;
+        }
+        if !needs_raise {
+            flags |= SWP_NOZORDER;
+        }
         unsafe {
             SetWindowPos(
                 hwnd,
-                HWND_TOPMOST,
-                x,
-                y,
-                strip_w,
-                strip_h,
-                SWP_NOACTIVATE,
+                if needs_raise {
+                    HWND_TOPMOST
+                } else {
+                    std::ptr::null_mut()
+                },
+                bounds.left,
+                bounds.top,
+                bounds.width(),
+                bounds.height(),
+                flags,
             );
         }
-        Some(geo)
+        if needs_raise {
+            raise_overlays_above_strip();
+        }
     }
 
     pub fn position_popover_above_tray(hwnd_raw: isize, scale_factor: f64, width_logical: f64, height_logical: f64) {
@@ -305,8 +555,13 @@ mod imp {
     pub fn apply_non_activating_tool_window(_hwnd_raw: isize) {}
     pub fn apply_rounded_window(_hwnd_raw: isize) {}
     pub fn is_taskbar_light() -> bool { false }
-    pub fn query_taskbar_geometry() -> Option<TaskbarGeometry> { None }
-    pub fn position_taskbar_strip(_hwnd_raw: isize, _scale_factor: f64) -> Option<TaskbarGeometry> { None }
+    pub fn watch_taskbar_order(
+        _strip_hwnd: isize,
+        _popover_hwnd: Option<isize>,
+        _toast_hwnd: Option<isize>,
+    ) {
+    }
+    pub fn sync_taskbar_strip(_hwnd_raw: isize, _scale_factor: f64, _enabled: bool) {}
     pub fn position_popover_above_tray(_hwnd_raw: isize, _scale_factor: f64, _w: f64, _h: f64) {}
     pub fn position_toast_bottom_right(_hwnd_raw: isize, _scale_factor: f64, _w: f64, _h: f64) {}
     pub fn set_autostart(_enabled: bool) -> Result<(), String> { Ok(()) }

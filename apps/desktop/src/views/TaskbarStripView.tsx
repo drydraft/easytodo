@@ -1,6 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { api } from '../api';
+import {
+  IconAiCheck,
+  IconCheck,
+  IconChevronLeft,
+  IconChevronRight,
+} from '../components/Icons';
 import type { IpcEvent, Todo } from '../types';
 
 interface FlashState {
@@ -113,8 +119,13 @@ export function TaskbarStripView() {
         }`}
         role="button"
         tabIndex={0}
-        title="滚轮切条 · 单击聚焦该条 · 再点当前条收起"
+        title="滚轮切换 · 左键聚焦或收起 · 右键菜单"
         onClick={handleActivate}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          api.showTaskbarContextMenu().catch(() => {});
+        }}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
@@ -135,11 +146,7 @@ export function TaskbarStripView() {
           flash.kind === 'complete' ? (
             <>
               <span className="tb-check-btn" aria-hidden="true">
-                <img
-                  src="/assets/icons/ai-done.png"
-                  alt=""
-                  style={{ width: 14, height: 14, display: 'block' }}
-                />
+                <IconAiCheck size={14} />
               </span>
               <span className="tb-text-wrap">
                 <span className="tb-ai-badge">AI 已划掉</span>
@@ -164,7 +171,7 @@ export function TaskbarStripView() {
             <>
               <span
                 className="tb-check-btn"
-                style={{ borderColor: 'var(--accent)' }}
+                style={{ borderColor: '#10B276' }}
                 aria-hidden="true"
               />
               <span className="tb-text-wrap">
@@ -204,7 +211,7 @@ export function TaskbarStripView() {
                       setIndex((i) => i - 1);
                     }}
                   >
-                    ‹
+                    <IconChevronLeft size={11} />
                   </button>
                   <button
                     className="tb-mini-btn"
@@ -216,7 +223,7 @@ export function TaskbarStripView() {
                       setIndex((i) => i + 1);
                     }}
                   >
-                    ›
+                    <IconChevronRight size={11} />
                   </button>
                 </span>
               </>
@@ -225,18 +232,7 @@ export function TaskbarStripView() {
         ) : (
           <>
             <span className="tb-check-btn" aria-hidden="true">
-              <svg
-                width="13"
-                height="13"
-                viewBox="0 0 16 16"
-                fill="none"
-                stroke="#10B276"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <polyline points="3.2 8.4 6.5 11.7 12.8 4.6" />
-              </svg>
+              <IconCheck size={13} />
             </span>
             <span className="tb-text-wrap">
               <span className="tb-title">今日待办已清空</span>

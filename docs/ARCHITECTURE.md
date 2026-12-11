@@ -157,7 +157,7 @@ CREATE INDEX IF NOT EXISTS idx_todos_completed_at
 
 - **单实例保护**：使用 `tauri-plugin-single-instance`，重复启动直接呼出已有托盘面板。
 - **窗口拆分与极简策略**：
-  1. **`taskbar_strip`（任务栏嵌入式待办条，可选默认开启）**：全透明无边框小条窗口（`transparent: true`、`WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE`），通过 Win32 API 定位 `Shell_TrayWnd` 与 `TrayNotifyWnd` 左边界并动态跟随 DPI/屏幕分辨率与任务栏浅深主题变化；点击遵循 `activeFocusKey` 状态机驱动 `popover` 展开聚焦 / 切条重聚焦 / 重复点击收起（因 `WS_EX_NOACTIVATE` 绝不抢占 `popover` 焦点，从根源消除 Windows 常见的“先失焦隐藏又立刻重开”闪烁竞态），滚轮切换预览，AI 自动划掉时原地执行 3 秒翡翠绿划掉反馈。
+  1. **`taskbar`（任务栏待办条，默认开启）**使用透明无边框窗口和 `WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE`。根据 `Shell_TrayWnd` 与 `TrayNotifyWnd` 的坐标，在同一次 Win32 调用中显示窗口并将其对齐到主任务栏托盘左侧。运行中比较窗口实际位置与目标位置，发现偏移时重新对齐。任务栏隐藏、竖置或剩余空间不足时收起待办条。点击仍遵循 `activeFocusKey` 规则，滚轮切换当前待办，AI 自动划掉时原地展示完成状态。
   2. **`popover`（托盘主面板）**：无边框圆角、不在任务栏显示（`skipTaskbar: true`）、置顶于当前屏幕工作区右下角（紧贴托盘/任务栏待办条正上方，智能防越界）、失焦自动隐藏（`on_window_event(Focused(false))` 延迟 80ms 防抖隐藏，避免点击托盘图标产生闪开闪闭）。
   3. **`toast`（3 秒轻量提示条）**：独立极简无边框透明小窗、`focusable: false`（绝不抢走用户当前编辑器的键盘焦点）、固定位于主屏工作区右下角，展示完毕自动隐藏（开启任务栏待办条时也可在设置中仅保留任务栏原地划掉反馈）。
   4. **`wizard`（首次接入向导 / 设置页）**：按需创建或懒加载独立小窗，平时不占内存；关闭后销毁释放 WebView 资源。

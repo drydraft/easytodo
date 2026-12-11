@@ -1,6 +1,23 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { api, formatLocalDate, formatLocalTime } from '../api';
+import {
+  BrandMark,
+  IconAiCheck,
+  IconBell,
+  IconBellOff,
+  IconCheck,
+  IconChevronRight,
+  IconClose,
+  IconNote,
+  IconPin,
+  IconPlus,
+  IconReturn,
+  IconSearch,
+  IconSettings,
+  IconTrash,
+  IconUndo,
+} from '../components/Icons';
 import type { AppSettings, FocusPayload, Todo, TodoSnapshot } from '../types';
 
 const EMPTY_SNAP: TodoSnapshot = {
@@ -11,12 +28,19 @@ const EMPTY_SNAP: TodoSnapshot = {
   unreadCount: 0,
 };
 
+const DEFAULT_MANUAL_REASONS = new Set(['手动划掉', '从任务栏划掉', '已完结', '']);
+
+function isImeComposing(e: React.KeyboardEvent): boolean {
+  return e.nativeEvent.isComposing || e.keyCode === 229;
+}
+
 export function PopoverView() {
   const [snap, setSnap] = useState<TodoSnapshot>(EMPTY_SNAP);
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [quickText, setQuickText] = useState('');
   const [filter, setFilter] = useState<string>('__all__');
   const [activeFocusKey, setActiveFocusKey] = useState<string | null>(null);
+  const [selectedIdx, setSelectedIdx] = useState<number>(-1);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState('');
   const [editNote, setEditNote] = useState('');
@@ -24,8 +48,10 @@ export function PopoverView() {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyHidden, setHistoryHidden] = useState(true);
   const [historyQuery, setHistoryQuery] = useState('');
+  const [confirmClearHistory, setConfirmClearHistory] = useState(false);
 
   const quickInputRef = useRef<HTMLInputElement>(null);
+  const editTitleRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const historyBodyRef = useRef<HTMLDivElement>(null);
   const snapRef = useRef(snap);
@@ -77,6 +103,7 @@ export function PopoverView() {
       }),
       listen('popover-opened', () => {
         refresh();
+        setSelectedIdx(-1);
         setTimeout(() => quickInputRef.current?.focus(), 30);
         setTimeout(() => {
           api.clearUnread().catch(() => {});
@@ -109,6 +136,7 @@ export function PopoverView() {
       }),
       listen('popover-clear-focus', () => {
         setActiveFocusKey(null);
+        setSelectedIdx(-1);
       }),
     ];
 
@@ -141,7 +169,6 @@ export function PopoverView() {
     return tabs;
   }, [snap.open]);
 
-  // Reset filter automatically if selected project disappears
   useEffect(() => {
     if (filter !== '__all__' && filter !== '__none__') {
       const exists = snap.open.some((t) => t.project === filter);
@@ -156,6 +183,18 @@ export function PopoverView() {
       return t.project === filter;
     });
   }, [snap.open, filter]);
+
+  useEffect(() => {
+    if (selectedIdx >= visibleOpen.length) {
+      setSelectedIdx(visibleOpen.length - 1);
+    }
+  }, [selectedIdx, visibleOpen.length]);
+
+  useEffect(() => {
+    if (!confirmClearHistory) return;
+    const t = window.setTimeout(() => setConfirmClearHistory(false), 3000);
+    return () => window.clearTimeout(t);
+  }, [confirmClearHistory]);
 
   const filteredHistory = useMemo(() => {
     const q = historyQuery.trim().toLowerCase();
@@ -198,40 +237,109 @@ export function PopoverView() {
       setEditTitle(todo.title);
       setEditNote(todo.note || '');
       setEditProject(todo.project || '');
+      requestAnimationFrame(() => editTitleRef.current?.focus());
     },
     [editingId, saveEdit],
   );
 
-  // Esc cascade & Ctrl+Z quick undo
+  // Linear-style keyboard navigation + Esc cascade + Ctrl+Z undo
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const inField = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
+
       if (e.key === 'Escape') {
         e.preventDefault();
         if (editingId) {
           saveEdit();
+        } else if (selectedIdx >= 0) {
+          setSelectedIdx(-1);
         } else if (filter !== '__all__') {
           setFilter('__all__');
         } else {
           api.hidePopover();
         }
-      } else if (
-        (e.ctrlKey || e.metaKey) &&
-        e.key.toLowerCase() === 'z' &&
-        !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)
-      ) {
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !inField) {
         const latest = snapRef.current.todayDone[0];
         if (latest) {
           e.preventDefault();
           api.reopenTodo(latest.id).catch(() => {});
         }
+        return;
+      }
+
+      if (editingId) return;
+
+      // ArrowDown from empty quick-add smoothly enters list navigation
+      if (e.key === 'ArrowDown' && visibleOpen.length > 0) {
+        if (!inField || (target === quickInputRef.current && quickText.length === 0)) {
+          e.preventDefault();
+          if (target === quickInputRef.current) quickInputRef.current?.blur();
+          setSelectedIdx((i) => (i < visibleOpen.length - 1 ? i + 1 : 0));
+        }
+        return;
+      }
+
+      if (e.key === 'ArrowUp' && !inField && visibleOpen.length > 0) {
+        e.preventDefault();
+        if (selectedIdx <= 0) {
+          setSelectedIdx(-1);
+          quickInputRef.current?.focus();
+        } else {
+          setSelectedIdx((i) => i - 1);
+        }
+        return;
+      }
+
+      if (inField) return;
+
+      if (e.key === '/' || e.key.toLowerCase() === 'n') {
+        e.preventDefault();
+        setSelectedIdx(-1);
+        quickInputRef.current?.focus();
+        return;
+      }
+
+      if (e.key.toLowerCase() === 'j' && visibleOpen.length > 0) {
+        e.preventDefault();
+        setSelectedIdx((i) => (i < visibleOpen.length - 1 ? i + 1 : 0));
+        return;
+      }
+
+      if (e.key.toLowerCase() === 'k' && visibleOpen.length > 0) {
+        e.preventDefault();
+        setSelectedIdx((i) => (i > 0 ? i - 1 : visibleOpen.length - 1));
+        return;
+      }
+
+      const selectedTodo = selectedIdx >= 0 ? visibleOpen[selectedIdx] : null;
+      if (!selectedTodo) return;
+
+      if (e.key === ' ' || e.key.toLowerCase() === 'x') {
+        e.preventDefault();
+        if (activeFocusKey === `open:${selectedTodo.id}`) setActiveFocusKey(null);
+        api.completeTodo(selectedTodo.id, '手动划掉').catch(() => {});
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        startEdit(selectedTodo);
+      } else if (e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        api.updateTodo({ id: selectedTodo.id, pinned: !selectedTodo.pinned }).catch(() => {});
+      } else if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        if (activeFocusKey === `open:${selectedTodo.id}`) setActiveFocusKey(null);
+        api.deleteTodo(selectedTodo.id).catch(() => {});
       }
     };
+
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [editingId, filter, saveEdit]);
+  }, [editingId, filter, saveEdit, selectedIdx, visibleOpen, quickText, activeFocusKey, startEdit]);
 
-  const handleQuickAdd = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitQuickAdd = useCallback(async () => {
     const raw = quickText.trim();
     if (!raw) return;
     let project: string | null =
@@ -246,11 +354,17 @@ export function PopoverView() {
     setQuickText('');
     await api.addTodo({ title, project }).catch(() => {});
     quickInputRef.current?.focus();
+  }, [quickText, filter]);
+
+  const handleQuickAddForm = (e: React.FormEvent) => {
+    e.preventDefault();
+    submitQuickAdd();
   };
 
   const handleFilterSelect = (nextKey: string) => {
     const next = filter === nextKey && nextKey !== '__all__' ? '__all__' : nextKey;
     setFilter(next);
+    setSelectedIdx(-1);
     if (activeFocusKey && activeFocusKey.startsWith('open:')) {
       const fid = activeFocusKey.slice(5);
       const target = snap.open.find((t) => t.id === fid);
@@ -274,6 +388,7 @@ export function PopoverView() {
   };
 
   const toggleHistoryDrawer = () => {
+    setConfirmClearHistory(false);
     if (!historyOpen) {
       setHistoryHidden(false);
       requestAnimationFrame(() => setHistoryOpen(true));
@@ -293,226 +408,260 @@ export function PopoverView() {
     }
   };
 
+  const activeScopeProject = filter !== '__all__' && filter !== '__none__' ? filter : null;
+  const hasQuickInput = quickText.trim().length > 0;
+
   return (
     <div className="popover-shell" role="dialog" aria-label="EasyTodo 托盘面板">
       <header className="pop-header">
         <div className="pop-brand">
-          <img className="pop-logo" src="/assets/logo-symbol.png" alt="EasyTodo" />
+          <span className="pop-icon-slot">
+            <BrandMark size={18} />
+          </span>
           <span className="pop-title">EasyTodo</span>
-          <span className="pop-count">{snap.open.length}</span>
+          {snap.open.length > 0 && <span className="pop-count">{snap.open.length}</span>}
         </div>
         <div className="pop-tools">
           <button
-            className="icon-btn"
+            className={`icon-btn ${settings?.muted ? 'is-active' : ''}`}
             type="button"
             onClick={handleToggleMute}
             aria-pressed={settings?.muted ?? false}
-            title={settings?.muted ? '已静音通知（点击恢复）' : '静音后台通知提示'}
+            title={settings?.muted ? '通知已静音（点击恢复）' : '静音后台通知'}
+            aria-label={settings?.muted ? '恢复后台通知' : '静音后台通知'}
           >
-            <img
-              className="ui-icon"
-              src={settings?.muted ? '/assets/icons/bell-muted.png' : '/assets/icons/bell.png'}
-              alt="通知开关"
-            />
+            {settings?.muted ? <IconBellOff size={14} /> : <IconBell size={14} />}
           </button>
           <button
             className="icon-btn"
             type="button"
             onClick={() => api.openWizard()}
-            title="AI 接入向导与设置"
+            title="设置与 AI 工具接入"
+            aria-label="设置与 AI 工具接入"
           >
-            <img className="ui-icon" src="/assets/icons/settings.png" alt="设置" />
+            <IconSettings size={14} />
           </button>
           <button
             className="icon-btn"
             type="button"
             onClick={() => api.hidePopover()}
-            title="收起面板 (Esc)"
+            title="收起 (Esc)"
             aria-label="收起面板"
           >
-            <svg
-              width="12"
-              height="12"
-              viewBox="0 0 12 12"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.4"
-              strokeLinecap="round"
-            >
-              <line x1="2.5" y1="2.5" x2="9.5" y2="9.5" />
-              <line x1="9.5" y1="2.5" x2="2.5" y2="9.5" />
-            </svg>
+            <IconClose size={13} />
           </button>
         </div>
       </header>
 
-      <form className="quick-add" onSubmit={handleQuickAdd}>
-        <img className="ui-icon sm muted" src="/assets/icons/plus.png" alt="" />
+      <form className="quick-add" onSubmit={handleQuickAddForm}>
+        <label htmlFor="quick-add-field" className="sr-only">
+          新建待办
+        </label>
+        <span className="pop-icon-slot quick-add-icon">
+          <IconPlus size={14} />
+        </span>
         <input
+          id="quick-add-field"
           ref={quickInputRef}
+          className="quick-add-input"
           type="text"
           value={quickText}
           onChange={(e) => setQuickText(e.target.value)}
-          placeholder="记录待办，输入 #项目名 归类…"
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              if (isImeComposing(e)) return;
+              e.preventDefault();
+              submitQuickAdd();
+            }
+          }}
+          placeholder="新建待办… 支持 #项目"
           autoComplete="off"
-          aria-label="极速新建待办"
         />
-        <span className="enter-hint">Enter</span>
+        {activeScopeProject && <span className="quick-add-scope">#{activeScopeProject}</span>}
+        <button
+          className={`quick-add-submit ${hasQuickInput ? 'is-ready' : ''}`}
+          type="submit"
+          disabled={!hasQuickInput}
+          title="回车添加 (Enter)"
+          aria-label="添加待办"
+        >
+          <IconReturn size={11} />
+        </button>
       </form>
 
       {filterTabs.length > 0 && (
-        <div className="filter-bar">
-          <div className="filter-tabs" role="tablist" aria-label="项目筛选">
-            {filterTabs.map((t) => (
-              <button
-                key={t.key}
-                type="button"
-                role="tab"
-                aria-selected={filter === t.key}
-                className={`filter-tab ${filter === t.key ? 'active' : ''}`}
-                onClick={() => handleFilterSelect(t.key)}
-              >
-                {t.label} <span className="cnt">{t.cnt}</span>
-              </button>
-            ))}
-          </div>
-          {filter !== '__all__' && (
+        <div className="filter-bar" role="tablist" aria-label="项目筛选">
+          {filterTabs.map((t) => (
             <button
-              className="reset-filter-btn"
+              key={t.key}
               type="button"
-              onClick={() => handleFilterSelect('__all__')}
+              role="tab"
+              aria-selected={filter === t.key}
+              className={`filter-tab ${filter === t.key ? 'active' : ''}`}
+              onClick={() => handleFilterSelect(t.key)}
             >
-              全部
+              <span>{t.label}</span>
+              <span className="cnt">{t.cnt}</span>
             </button>
-          )}
+          ))}
         </div>
       )}
 
-      <div className="pop-scroll" ref={scrollRef}>
+      <div className="pop-scroll linear-scroll" ref={scrollRef}>
         {visibleOpen.length === 0 ? (
-          <div className="empty-state">当前没有未完成待办</div>
+          <div className="empty-state">暂无待办，按 / 或直接在上方输入</div>
         ) : (
-          visibleOpen.map((t) => {
-            const isEditing = editingId === t.id;
-            const isFocused = activeFocusKey === `open:${t.id}`;
-            const isUnread = t.unreadEvent !== 'none';
-            return (
-              <div
-                key={t.id}
-                data-id={t.id}
-                tabIndex={-1}
-                className={`todo-item ${isEditing ? 'is-editing' : ''} ${
-                  isFocused ? 'is-focused' : ''
-                } ${isUnread ? 'is-unread' : ''}`}
-              >
-                <div className="todo-row">
-                  <label className="cb-wrap" aria-label={`完成待办：${t.title}`}>
-                    <input
-                      className="cb-input"
-                      type="checkbox"
-                      checked={false}
-                      onChange={() => {
-                        if (isFocused) setActiveFocusKey(null);
-                        api.completeTodo(t.id, '手动划掉').catch(() => {});
-                      }}
-                    />
-                  </label>
-                  <div className="todo-main" onClick={() => startEdit(t)}>
-                    <span className="todo-title">{t.title}</span>
-                    {t.note && <span className="note-dot" title={t.note} />}
-                  </div>
-                  <div className="todo-meta-right">
-                    {filter === '__all__' && t.project && (
-                      <span className="proj-label">{t.project}</span>
-                    )}
-                    {t.pinned && (
-                      <img
-                        className="pin-mark"
-                        src="/assets/icons/pin.png"
-                        alt="已置顶"
-                        title="已置顶"
-                      />
-                    )}
-                    <div className="row-hover-actions">
-                      <button
-                        className="icon-btn"
-                        type="button"
-                        title={t.pinned ? '取消置顶' : '置顶'}
-                        onClick={() =>
-                          api.updateTodo({ id: t.id, pinned: !t.pinned }).catch(() => {})
-                        }
-                      >
-                        <img className="ui-icon sm" src="/assets/icons/pin.png" alt="置顶" />
-                      </button>
-                      <button
-                        className="icon-btn danger"
-                        type="button"
-                        title="删除"
-                        onClick={() => {
-                          if (isFocused) setActiveFocusKey(null);
-                          if (isEditing) setEditingId(null);
-                          api.deleteTodo(t.id).catch(() => {});
-                        }}
-                      >
-                        <img className="ui-icon sm" src="/assets/icons/trash.png" alt="删除" />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="inline-editor" hidden={!isEditing}>
-                  <div
-                    className="inline-editor-inner"
-                    onKeyDown={(e) => {
-                      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-                        e.preventDefault();
-                        saveEdit();
-                      }
-                    }}
-                  >
-                    <input
-                      className="inline-input"
-                      value={editTitle}
-                      onChange={(e) => setEditTitle(e.target.value)}
-                      placeholder="待办标题"
-                    />
-                    <textarea
-                      className="inline-textarea"
-                      value={editNote}
-                      onChange={(e) => setEditNote(e.target.value)}
-                      placeholder="简短备注（截图来源或细节，可留空）"
-                    />
-                    <div className="inline-editor-foot">
+          <div>
+            {visibleOpen.map((t, idx) => {
+              const isEditing = editingId === t.id;
+              const isFocused = activeFocusKey === `open:${t.id}`;
+              const isSelected = selectedIdx === idx;
+              const isUnread = t.unreadEvent !== 'none';
+              return (
+                <div
+                  key={t.id}
+                  data-id={t.id}
+                  tabIndex={-1}
+                  className={`todo-item ${isEditing ? 'is-editing' : ''} ${
+                    isFocused ? 'is-focused' : ''
+                  } ${isSelected ? 'is-selected' : ''} ${isUnread ? 'is-unread' : ''}`}
+                >
+                  <div className="todo-row">
+                    <label className="cb-slot" aria-label={`完成：${t.title}`}>
                       <input
-                        className="inline-proj-input"
-                        value={editProject}
-                        onChange={(e) => setEditProject(e.target.value)}
-                        placeholder="项目标签"
+                        className="cb-input"
+                        type="checkbox"
+                        checked={false}
+                        onChange={() => {
+                          if (isFocused) setActiveFocusKey(null);
+                          api.completeTodo(t.id, '手动划掉').catch(() => {});
+                        }}
                       />
-                      <button
-                        className="ghost-text-btn"
-                        type="button"
-                        style={{ color: 'var(--text-primary)', fontWeight: 500 }}
-                        onClick={saveEdit}
-                      >
-                        完成编辑
-                      </button>
+                    </label>
+                    <div className="todo-main" onClick={() => startEdit(t)}>
+                      <span className="todo-title">{t.title}</span>
+                      {t.note && (
+                        <span className="todo-note-ico" title={t.note}>
+                          <IconNote size={12} />
+                        </span>
+                      )}
+                    </div>
+                    <div className="todo-right">
+                      <div className="todo-passive-meta">
+                        {filter === '__all__' && t.project && (
+                          <span className="proj-chip">{t.project}</span>
+                        )}
+                        {t.pinned && (
+                          <span className="pin-static" title="已置顶">
+                            <IconPin size={12} filled />
+                          </span>
+                        )}
+                      </div>
+                      <div className="todo-hover-actions">
+                        <button
+                          className={`icon-btn ${t.pinned ? 'is-active' : ''}`}
+                          type="button"
+                          title={t.pinned ? '取消置顶 (P)' : '置顶 (P)'}
+                          aria-label={t.pinned ? '取消置顶' : '置顶'}
+                          onClick={() =>
+                            api.updateTodo({ id: t.id, pinned: !t.pinned }).catch(() => {})
+                          }
+                        >
+                          <IconPin size={13} filled={t.pinned} />
+                        </button>
+                        <button
+                          className="icon-btn danger"
+                          type="button"
+                          title="删除"
+                          aria-label="删除"
+                          onClick={() => {
+                            if (isFocused) setActiveFocusKey(null);
+                            if (isEditing) setEditingId(null);
+                            api.deleteTodo(t.id).catch(() => {});
+                          }}
+                        >
+                          <IconTrash size={13} />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="inline-editor" hidden={!isEditing}>
+                    <div
+                      className="inline-editor-inner"
+                      onKeyDown={(e) => {
+                        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                          e.preventDefault();
+                          saveEdit();
+                        }
+                      }}
+                    >
+                      <div className="inline-card">
+                        <input
+                          ref={isEditing ? editTitleRef : undefined}
+                          className="inline-input"
+                          value={editTitle}
+                          onChange={(e) => setEditTitle(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && !isImeComposing(e)) {
+                              e.preventDefault();
+                              saveEdit();
+                            }
+                          }}
+                          placeholder="待办标题"
+                          aria-label="编辑标题"
+                        />
+                        <textarea
+                          className="inline-textarea"
+                          value={editNote}
+                          onChange={(e) => setEditNote(e.target.value)}
+                          placeholder="补充备注…"
+                          aria-label="编辑备注"
+                        />
+                        <div className="inline-foot">
+                          <label className="inline-proj-wrap">
+                            <span>#</span>
+                            <input
+                              className="inline-proj-input"
+                              value={editProject}
+                              onChange={(e) => setEditProject(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' && !isImeComposing(e)) {
+                                  e.preventDefault();
+                                  saveEdit();
+                                }
+                              }}
+                              placeholder="项目归类"
+                              aria-label="项目标签"
+                            />
+                          </label>
+                          <button
+                            className="btn btn-brand btn-sm"
+                            type="button"
+                            onClick={saveEdit}
+                          >
+                            保存
+                          </button>
+                        </div>
+                      </div>
                     </div>
                   </div>
                 </div>
-              </div>
-            );
-          })
+              );
+            })}
+          </div>
         )}
 
         {snap.todayDone.length > 0 && (
           <div>
-            <div className="section-divider">
-              <span>今日已完结 · {snap.todayDone.length}</span>
+            <div className="section-head">
+              <span>今日完成 · {snap.todayDone.length}</span>
             </div>
             {snap.todayDone.map((d) => {
               const isFocused = activeFocusKey === `done:${d.id}`;
               const isAi = d.completedBy === 'ai';
+              const cleanReason = (d.completedReason || '').trim();
+              const showReasonLine = isAi || !DEFAULT_MANUAL_REASONS.has(cleanReason);
               return (
                 <div
                   key={d.id}
@@ -520,48 +669,34 @@ export function PopoverView() {
                   tabIndex={-1}
                   className={`done-item ${isFocused ? 'is-focused' : ''}`}
                 >
-                  <div className="done-icon-box">
-                    {isAi ? (
-                      <img src="/assets/icons/ai-done.png" alt="AI 划掉" title="AI 自动划掉" />
-                    ) : (
-                      <svg
-                        width="14"
-                        height="14"
-                        viewBox="0 0 16 16"
-                        fill="none"
-                        stroke="#10B276"
-                        strokeWidth="1.6"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      >
-                        <polyline points="3.2 8.4 6.5 11.7 12.8 4.6" />
-                      </svg>
-                    )}
-                  </div>
+                  <span className={`done-icon-slot ${isAi ? 'is-ai' : ''}`}>
+                    {isAi ? <IconAiCheck size={14} /> : <IconCheck size={13} />}
+                  </span>
                   <div className="done-body">
                     <div className="done-title">{d.title}</div>
-                    <div className="done-reason">
-                      {isAi && (
-                        <>
-                          <span className="ai-tag">AI</span> ·{' '}
-                        </>
-                      )}
-                      {d.completedReason || '已完结'}{' '}
-                      <span className="time">· {formatLocalTime(d.completedAt)}</span>
-                    </div>
+                    {showReasonLine && (
+                      <div className="done-reason" title={cleanReason}>
+                        {isAi && <span className="ai-tag">AI</span>}
+                        {isAi && cleanReason ? ' · ' : ''}
+                        {cleanReason || 'AI 已自动完成'}
+                      </div>
+                    )}
                   </div>
-                  <button
-                    className="ghost-text-btn"
-                    type="button"
-                    title="撤销恢复为未完成"
-                    onClick={() => {
-                      if (isFocused) setActiveFocusKey(null);
-                      api.reopenTodo(d.id).catch(() => {});
-                    }}
-                  >
-                    <img className="ui-icon sm" src="/assets/icons/undo.png" alt="" />
-                    撤销
-                  </button>
+                  <div className="done-right">
+                    <span className="done-time">{formatLocalTime(d.completedAt)}</span>
+                    <button
+                      className="btn btn-ghost btn-sm done-undo"
+                      type="button"
+                      title="恢复为未完成 (Ctrl+Z)"
+                      onClick={() => {
+                        if (isFocused) setActiveFocusKey(null);
+                        api.reopenTodo(d.id).catch(() => {});
+                      }}
+                    >
+                      <IconUndo size={12} />
+                      撤销
+                    </button>
+                  </div>
                 </div>
               );
             })}
@@ -570,7 +705,7 @@ export function PopoverView() {
       </div>
 
       <footer className="pop-footer">
-        <div className="history-trigger-bar">
+        <div className="history-bar">
           <button
             className="history-trigger"
             type="button"
@@ -578,22 +713,16 @@ export function PopoverView() {
             aria-controls="historyBody"
             onClick={toggleHistoryDrawer}
           >
-            <svg
-              className="chev"
-              viewBox="0 0 12 12"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <polyline points="4 2.5 8 6 4 9.5" />
-            </svg>
-            <span>历史已完结 ({snap.history.length})</span>
+            <span className="pop-icon-slot">
+              <IconChevronRight size={12} className="chev-ico" />
+            </span>
+            <span>历史记录</span>
+            {snap.history.length > 0 && (
+              <span className="history-count">{snap.history.length}</span>
+            )}
           </button>
-          <span className="mcp-status" title="easytodo-mcp.exe 通过本地 Named Pipe 实时同步">
-            <span className="mcp-dot" />
-            MCP 就绪
+          <span className="mcp-indicator" title="MCP 本地服务同步就绪">
+            <span className="status-dot brand" />
           </span>
         </div>
 
@@ -605,70 +734,70 @@ export function PopoverView() {
         >
           <div className="history-tools">
             <div className="history-search">
-              <img className="ui-icon sm muted" src="/assets/icons/search.png" alt="" />
+              <IconSearch size={12} />
               <input
                 type="text"
                 value={historyQuery}
                 onChange={(e) => setHistoryQuery(e.target.value)}
-                placeholder="搜索历史记录…"
+                placeholder="搜索历史…"
                 aria-label="搜索历史已完成待办"
               />
             </div>
-            <button
-              className="ghost-text-btn"
-              type="button"
-              onClick={() => api.clearHistory().catch(() => {})}
-            >
-              清理
-            </button>
+            {snap.history.length > 0 && (
+              <button
+                className={`btn btn-ghost btn-sm ${confirmClearHistory ? 'danger' : ''}`}
+                type="button"
+                onClick={() => {
+                  if (!confirmClearHistory) {
+                    setConfirmClearHistory(true);
+                    return;
+                  }
+                  setConfirmClearHistory(false);
+                  api.clearHistory().catch(() => {});
+                }}
+              >
+                {confirmClearHistory ? '确认清空' : '清空'}
+              </button>
+            )}
           </div>
-          <div className="history-scroll">
+          <div className="history-scroll linear-scroll">
             {filteredHistory.length === 0 ? (
-              <div className="empty-state" style={{ padding: '16px' }}>
-                暂无匹配历史记录
+              <div className="empty-state" style={{ padding: '18px' }}>
+                暂无历史记录
               </div>
             ) : (
-              filteredHistory.map((h) => (
-                <div key={h.id} className="done-item">
-                  <div className="done-icon-box">
-                    {h.completedBy === 'ai' ? (
-                      <img src="/assets/icons/ai-done.png" alt="" />
-                    ) : (
-                      <svg
-                        width="14"
-                        height="14"
-                        viewBox="0 0 16 16"
-                        fill="none"
-                        stroke="#8E96A3"
-                        strokeWidth="1.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      >
-                        <polyline points="3.2 8.4 6.5 11.7 12.8 4.6" />
-                      </svg>
-                    )}
-                  </div>
-                  <div className="done-body">
-                    <div className="done-title">{h.title}</div>
-                    <div className="done-reason">
-                      {h.completedBy === 'ai' && (
-                        <>
-                          <span className="ai-tag">AI</span> ·{' '}
-                        </>
+              filteredHistory.map((h) => {
+                const isAi = h.completedBy === 'ai';
+                const cleanReason = (h.completedReason || '').trim();
+                const showReason = isAi || !DEFAULT_MANUAL_REASONS.has(cleanReason);
+                return (
+                  <div key={h.id} className="done-item">
+                    <span className={`done-icon-slot ${isAi ? 'is-ai' : ''}`}>
+                      {isAi ? <IconAiCheck size={13} /> : <IconCheck size={12} />}
+                    </span>
+                    <div className="done-body">
+                      <div className="done-title">{h.title}</div>
+                      {showReason && (
+                        <div className="done-reason">
+                          {isAi && <span className="ai-tag">AI</span>}
+                          {isAi && cleanReason ? ' · ' : ''}
+                          {cleanReason || 'AI 已自动完成'}
+                        </div>
                       )}
-                      {h.completedReason || '已完结'}{' '}
-                      <span className="time">· {formatLocalDate(h.completedAt)}</span>
+                    </div>
+                    <div className="done-right">
+                      <span className="done-time">{formatLocalDate(h.completedAt)}</span>
+                      <button
+                        className="btn btn-ghost btn-sm done-undo"
+                        type="button"
+                        onClick={() => api.reopenTodo(h.id).catch(() => {})}
+                      >
+                        恢复
+                      </button>
                     </div>
                   </div>
-                  <button
-                    className="ghost-text-btn"
-                    type="button"
-                    onClick={() => api.reopenTodo(h.id).catch(() => {})}
-                  >
-                    恢复
-                  </button>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         </div>

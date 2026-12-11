@@ -60,7 +60,7 @@ Skill 负责告诉 AI **“什么时候用、怎么用好、什么时候不要�
 
 ## 3. 安装期 AI 软件自动扫描与一键注册方案
 
-安装程序完成后自动拉起 EasyTodo 的**极速接入向导**（设置页亦可随时重扫）。所有探测器集中在 `crates/easytodo-core/src/integrators/` 中模块化实现，遵循统一接口：
+安装完成后，EasyTodo 首次启动时会打开接入向导。探测逻辑集中在 `crates/easytodo-core/src/integrators.rs`。支持一键接入的客户端遵循以下接口。
 
 ```text
 detect() -> DetectedClient (是否已安装、配置路径、Skill路径、当前接入状态)
@@ -74,19 +74,33 @@ unregister() -> Result (安全移除 easytodo 节点与 Skill 目录，不动其
 
 | AI 工具 | 检测方式（候选） | MCP 注册方式 | Skill 安装方式 |
 | :--- | :--- | :--- | :--- |
-| **T3 Code** | 检测 `%USERPROFILE%\.t3\` 与本机 T3 安装目录 | 按 T3 Code 规范写入 MCP 配置（或提供一键联动脚本/指令） | 写入 T3 / 对应 provider 的全局 skills 目录 |
+| **T3 Code** | 检测 `%USERPROFILE%\.t3\` 或 `t3` 命令 | 在 T3 Code 的 **Settings → Tools** 里添加环境级 MCP | 从 EasyTodo 导出，再按实际使用的 Harness 安装 |
 | **Claude Code** | 检测 `claude` 命令或 `%USERPROFILE%\.claude.json` / `%USERPROFILE%\.claude\` | 结构化合并写入 `%USERPROFILE%\.claude.json` 的 `mcpServers.easytodo` | 安装至 `%USERPROFILE%\.claude\skills\easytodo\SKILL.md` |
 | **Claude Desktop** | 检测 `%AppData%\Claude\` | 结构化合并写入 `%AppData%\Claude\claude_desktop_config.json` | 复用 Claude 全局 skills / MCP Instructions |
 | **Codex CLI / App** | 检测 `codex` 命令或 `%USERPROFILE%\.codex\` | 保留注释地安全写入 `%USERPROFILE%\.codex\config.toml` 的 `[mcp_servers.easytodo]` | 安装至 `%USERPROFILE%\.codex\skills\easytodo\SKILL.md` |
-| **Antigravity / Gemini CLI** | 检测 `%USERPROFILE%\.gemini\` 及 Antigravity 配置目录 | 合并写入对应 MCP JSON 配置（如 `mcp_config.json` / `settings.json`） | 安装至 `%USERPROFILE%\.gemini\config\skills\easytodo\SKILL.md`（及检测到的运行时 skills 目录） |
+| **Antigravity（独立）** | 检测 `%USERPROFILE%\.gemini\` 或 `agy` 命令 | 合并写入 `%USERPROFILE%\.gemini\config\mcp_config.json` | 安装至 `%USERPROFILE%\.gemini\config\skills\easytodo\SKILL.md` |
 | **Cursor** | 检测 `%USERPROFILE%\.cursor\` 或 Cursor 安装目录 | 结构化合并写入 `%USERPROFILE%\.cursor\mcp.json` | 安装至 `%USERPROFILE%\.cursor\skills\easytodo\SKILL.md`（按版本适配 rules/skills） |
 | **Windsurf** | 检测 `%USERPROFILE%\.codeium\windsurf\` | 结构化合并写入 `%USERPROFILE%\.codeium\windsurf\mcp_config.json` | 安装至 Windsurf 全局 rules/skills 目录 |
 | **VS Code (Copilot / Cline)** | 检测 `%AppData%\Code\User\` 及插件目录 | 结构化合并写入 `%AppData%\Code\User\mcp.json`（及可选 Cline MCP 配置） | 导出/复制到 VS Code / Copilot 提示指令目录 |
 
-### 3.2 通用兜底能力
+### 3.2 T3 Code 环境接入
+
+T3 Code 负责会话编排与环境级工具配置。Codex 通过 `codex app-server` 接入，Claude Code 通过 Claude Agent SDK 接入，Antigravity 通过 Google 的 ACP Agent 接入。T3 Code 可管理 Antigravity 运行时。保存 MCP 配置后，支持的 Harness 在新会话中加载此环境的 `easytodo` MCP，并调用 EasyTodo 的读写工具。
+
+1. 在 EasyTodo 的「AI 工具接入 → 手动配置」复制 **MCP 命令路径**。
+2. 在运行 EasyTodo 的 T3 Code 环境打开 **Settings → Tools**，新增 MCP Server。Name 填 `easytodo`，通信方式用 `stdio`，Command 填 `easytodo-mcp.exe` 的绝对路径，Args 留空。
+3. 新开 T3 Code 会话，确认可以通过 EasyTodo 查询待办。需要取消接入时，在同一环境的 **Tools** 移除 `easytodo`。
+
+MCP 命令由所选 T3 Code 环境执行，远程环境需要使用那台机器可访问的可执行文件。EasyTodo 向导里的 Codex CLI、Claude Code 和 Antigravity（独立）条目对应各客户端自己的配置。T3 Code 的 **Tools → Found in your agents** 会列出检测到的 Harness 原生 MCP 配置。如果里面已有 `easytodo`，可用 **Add** 将这条配置纳入 T3 Code 当前环境，供支持的 Harness 使用。Skill 与 MCP 分别安装，启用环境级 MCP 后，可从 EasyTodo 导出 `SKILL.md`，再按对应 Harness 的 Skill 配置方式使用。
+
+旧版 EasyTodo 的 T3 Code 条目曾写入 Antigravity 的内部配置目录，或写入 `.t3/userdata/mcp_config.json`。新版用「在 T3 Code 中配置」显示该条目，状态以 T3 Code 的 **Tools** 和新会话中的工具列表为准。
+
+参见 [T3 Code 工具配置](https://github.com/pingdotgg/t3code/blob/main/docs/user/tools.md)、[Codex 接入](https://github.com/pingdotgg/t3code/blob/main/docs/user/providers-codex.md)、[Antigravity 接入](https://github.com/pingdotgg/t3code/blob/main/docs/user/providers-antigravity.md)和 [Claude Code 接入说明](https://github.com/pingdotgg/t3code/blob/main/docs/user/faq.md)。
+
+### 3.3 通用配置
 - 界面底部提供**一键复制标准 MCP JSON** 与 **一键打开/导出 `SKILL.md` 文件夹**，方便接入 Cherry Studio 或未来新出的任意支持 MCP 的工具。
 
-### 3.3 配置写入安全底线
+### 3.4 配置写入安全底线
 1. **强制先备份**：每次改写任何外部工具配置文件前，先拷贝一份原文件到 `%AppData%\EasyTodo\backups\<tool>-<timestamp>.bak`。
 2. **结构化无损合并**：JSON 使用标准 AST/Value 合并（TOML 使用 `toml_edit` 保留原文件注释与排版），只增改 `easytodo` 键，绝不覆盖用户其他 MCP Server。
 3. **原子写入**：先写临时文件再 `rename` 替换，防止半写损坏配置。

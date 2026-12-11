@@ -46,10 +46,15 @@ struct AppState {
     settings: Mutex<AppSettings>,
     active_focus_key: Mutex<Option<String>>,
     last_popover_blur: Mutex<Option<Instant>>,
+    pending_toast: Mutex<Option<IpcEvent>>,
     latest_update: Mutex<Option<UpdateInfo>>,
     updating: AtomicBool,
+    quitting: AtomicBool,
     taskbar_light: AtomicBool,
     unread_tray: AtomicBool,
+    tray_strip_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
+    tray_mute_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
+    tray_update_item: Mutex<Option<MenuItem<tauri::Wry>>>,
     _ipc_handle: Mutex<Option<IpcServerHandle>>,
 }
 
@@ -159,6 +164,149 @@ fn toggle_popover_internal(app: &AppHandle) {
     show_popover(app, true);
 }
 
+fn graceful_quit(app: AppHandle) {
+    let state = app.state::<AppState>();
+    if state.quitting.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    // Hard watchdog fallback so a stalled WebView2 teardown can never block user exit
+    std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_millis(1200));
+        std::process::exit(0);
+    });
+    let app_main = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let _ = app_main.global_shortcut().unregister_all();
+        let _ = app_main.remove_tray_by_id("main-tray");
+        for (_label, win) in app_main.webview_windows() {
+            let _ = win.hide();
+        }
+        app_main.exit(0);
+    });
+}
+
+fn sync_tray_checkmarks(app: &AppHandle, settings: &AppSettings) {
+    let state = app.state::<AppState>();
+    if let Ok(guard) = state.tray_strip_item.lock() {
+        if let Some(item) = guard.as_ref() {
+            let _ = item.set_checked(settings.taskbar_strip_enabled);
+        }
+    }
+    if let Ok(guard) = state.tray_mute_item.lock() {
+        if let Some(item) = guard.as_ref() {
+            let _ = item.set_checked(settings.muted);
+        }
+    };
+}
+
+fn build_app_menu(
+    app: &AppHandle,
+    settings: &AppSettings,
+    update_label: Option<&str>,
+) -> tauri::Result<(
+    Menu<tauri::Wry>,
+    CheckMenuItem<tauri::Wry>,
+    CheckMenuItem<tauri::Wry>,
+    MenuItem<tauri::Wry>,
+)> {
+    let mi_toggle = MenuItem::with_id(app, "toggle", "呼出 / 收起面板", true, None::<&str>)?;
+    let mi_strip = CheckMenuItem::with_id(
+        app,
+        "toggle_strip",
+        "任务栏嵌入式待办条",
+        true,
+        settings.taskbar_strip_enabled,
+        None::<&str>,
+    )?;
+    let mi_mute = CheckMenuItem::with_id(
+        app,
+        "toggle_mute",
+        "静音后台通知提示",
+        true,
+        settings.muted,
+        None::<&str>,
+    )?;
+    let mi_wizard = MenuItem::with_id(app, "wizard", "AI 工具接入与设置", true, None::<&str>)?;
+    let mi_update = MenuItem::with_id(
+        app,
+        "check_update",
+        update_label.unwrap_or("检查更新"),
+        true,
+        None::<&str>,
+    )?;
+    let sep = PredefinedMenuItem::separator(app)?;
+    let mi_quit = MenuItem::with_id(app, "quit", "退出 EasyTodo", true, None::<&str>)?;
+    let menu = Menu::with_items(
+        app,
+        &[
+            &mi_toggle,
+            &mi_strip,
+            &mi_mute,
+            &mi_wizard,
+            &mi_update,
+            &sep,
+            &mi_quit,
+        ],
+    )?;
+    Ok((menu, mi_strip, mi_mute, mi_update))
+}
+
+fn handle_menu_event(app: &AppHandle, id: &str) {
+    match id {
+        "toggle" => toggle_popover_internal(app),
+        "toggle_strip" => {
+            let state = app.state::<AppState>();
+            let next_settings = {
+                if let Ok(mut s) = state.settings.lock() {
+                    s.taskbar_strip_enabled = !s.taskbar_strip_enabled;
+                    let _ = save_settings(&s);
+                    let _ = app.emit("settings-changed", s.clone());
+                    Some(s.clone())
+                } else {
+                    None
+                }
+            };
+            if let Some(s) = next_settings {
+                sync_tray_checkmarks(app, &s);
+                apply_taskbar_strip_visibility(app, s.taskbar_strip_enabled);
+            }
+        }
+        "toggle_mute" => {
+            let state = app.state::<AppState>();
+            let next_settings = {
+                if let Ok(mut s) = state.settings.lock() {
+                    s.muted = !s.muted;
+                    let _ = save_settings(&s);
+                    let _ = app.emit("settings-changed", s.clone());
+                    Some(s.clone())
+                } else {
+                    None
+                }
+            };
+            if let Some(s) = next_settings {
+                sync_tray_checkmarks(app, &s);
+            }
+        }
+        "wizard" => {
+            let app_c = app.clone();
+            tauri::async_runtime::spawn(async move {
+                hide_popover_internal(&app_c);
+                ensure_wizard_window(&app_c);
+            });
+        }
+        "check_update" => {
+            let app_c = app.clone();
+            tauri::async_runtime::spawn(async move {
+                hide_popover_internal(&app_c);
+                ensure_wizard_window(&app_c);
+                let _ = app_c.emit("trigger-update-check", ());
+            });
+        }
+        "quit" => graceful_quit(app.clone()),
+        _ => {}
+    }
+}
+
 fn ensure_wizard_window(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("wizard") {
         let _ = win.show();
@@ -185,6 +333,18 @@ fn ensure_wizard_window(app: &AppHandle) {
         if let Some(hwnd) = hwnd_of(&win) {
             win32_taskbar::apply_rounded_window(hwnd);
         }
+        let wiz_app = app.clone();
+        win.on_window_event(move |ev| {
+            if let WindowEvent::Destroyed = ev {
+                let state = wiz_app.state::<AppState>();
+                if let Ok(mut s) = state.settings.lock() {
+                    if !s.onboarding_completed {
+                        s.onboarding_completed = true;
+                        let _ = save_settings(&s);
+                    }
+                };
+            }
+        });
         let _ = win.set_focus();
     }
 }
@@ -193,22 +353,16 @@ fn apply_taskbar_strip_visibility(app: &AppHandle, enabled: bool) {
     let Some(win) = app.get_webview_window("taskbar") else {
         return;
     };
-    if enabled {
+    if let Some(hwnd) = hwnd_of(&win) {
         let scale = win.scale_factor().unwrap_or(1.0);
-        if let Some(hwnd) = hwnd_of(&win) {
-            win32_taskbar::apply_non_activating_tool_window(hwnd);
-            if let Some(geo) = win32_taskbar::position_taskbar_strip(hwnd, scale) {
-                let state = app.state::<AppState>();
-                state
-                    .taskbar_light
-                    .store(geo.taskbar_light, Ordering::SeqCst);
-                let _ = win.emit("taskbar-theme", geo.taskbar_light);
-                refresh_tray_icon(app);
-            }
-        }
-        let _ = win.show();
-    } else {
-        let _ = win.hide();
+        win32_taskbar::sync_taskbar_strip(hwnd, scale, enabled);
+    }
+
+    let light = win32_taskbar::is_taskbar_light();
+    let state = app.state::<AppState>();
+    if state.taskbar_light.swap(light, Ordering::SeqCst) != light {
+        let _ = win.emit("taskbar-theme", light);
+        refresh_tray_icon(app);
     }
 }
 
@@ -229,6 +383,9 @@ fn show_toast_for_event(app: &AppHandle, ev: &IpcEvent) {
         return;
     }
     if let Some(win) = app.get_webview_window("toast") {
+        if let Ok(mut guard) = app.state::<AppState>().pending_toast.lock() {
+            *guard = Some(ev.clone());
+        }
         let scale = win.scale_factor().unwrap_or(1.0);
         if let Some(hwnd) = hwnd_of(&win) {
             win32_taskbar::apply_non_activating_tool_window(hwnd);
@@ -418,15 +575,14 @@ fn clear_history(app: AppHandle, state: State<'_, AppState>) -> Result<usize, St
 /// - Popover open & `active_focus_key == target_key` -> close popover (`active_focus_key = None`).
 /// - Popover open & `active_focus_key != target_key` -> keep open, switch focus to target (`active_focus_key = target_key`).
 #[tauri::command]
-fn activate_taskbar_strip(
+async fn activate_taskbar_strip(
     app: AppHandle,
-    state: State<'_, AppState>,
     target_key: Option<String>,
     target_id: Option<String>,
     is_done: bool,
-) {
+) -> Result<(), String> {
     let Some(pop) = app.get_webview_window("popover") else {
-        return;
+        return Ok(());
     };
     let is_open = pop.is_visible().unwrap_or(false);
 
@@ -436,9 +592,10 @@ fn activate_taskbar_strip(
         } else {
             show_popover(&app, true);
         }
-        return;
+        return Ok(());
     };
 
+    let state = app.state::<AppState>();
     if is_open {
         let same_as_active = state
             .active_focus_key
@@ -447,13 +604,13 @@ fn activate_taskbar_strip(
             .unwrap_or(false);
         if same_as_active {
             hide_popover_internal(&app);
-            return;
+            return Ok(());
         }
     }
 
     if let Ok(mut k) = state.active_focus_key.lock() {
         *k = Some(t_key);
-    }
+    };
     if !is_open {
         show_popover(&app, false);
     } else {
@@ -462,18 +619,21 @@ fn activate_taskbar_strip(
     if let Some(id) = target_id {
         let _ = pop.emit("popover-focus-todo", FocusPayload { id, is_done });
     }
+    Ok(())
 }
 
 #[tauri::command]
-fn focus_todo_from_toast(
+async fn focus_todo_from_toast(
     app: AppHandle,
-    state: State<'_, AppState>,
     target_id: String,
     is_done: bool,
-) {
+) -> Result<(), String> {
     let key = format!("{}:{}", if is_done { "done" } else { "open" }, target_id);
-    if let Ok(mut k) = state.active_focus_key.lock() {
-        *k = Some(key);
+    {
+        let state = app.state::<AppState>();
+        if let Ok(mut k) = state.active_focus_key.lock() {
+            *k = Some(key);
+        };
     }
     show_popover(&app, false);
     if let Some(pop) = app.get_webview_window("popover") {
@@ -485,6 +645,7 @@ fn focus_todo_from_toast(
             },
         );
     }
+    Ok(())
 }
 
 #[tauri::command]
@@ -495,15 +656,54 @@ fn sync_active_focus_key(state: State<'_, AppState>, key: Option<String>) {
 }
 
 #[tauri::command]
-fn hide_popover(app: AppHandle) {
+async fn hide_popover(app: AppHandle) -> Result<(), String> {
     hide_popover_internal(&app);
+    Ok(())
 }
 
 #[tauri::command]
-fn hide_toast(app: AppHandle) {
+async fn hide_toast(app: AppHandle) -> Result<(), String> {
+    {
+        let state = app.state::<AppState>();
+        if let Ok(mut guard) = state.pending_toast.lock() {
+            *guard = None;
+        };
+    }
     if let Some(win) = app.get_webview_window("toast") {
         let _ = win.hide();
     }
+    Ok(())
+}
+
+#[tauri::command]
+fn take_pending_toast(state: State<'_, AppState>) -> Option<IpcEvent> {
+    state.pending_toast.lock().ok().and_then(|mut g| g.take())
+}
+
+#[tauri::command]
+async fn show_taskbar_context_menu(app: AppHandle) -> Result<(), String> {
+    let (settings, update_label) = {
+        let state = app.state::<AppState>();
+        let settings = state
+            .settings
+            .lock()
+            .map(|s| s.clone())
+            .map_err(|e| e.to_string())?;
+        let update_label = state
+            .latest_update
+            .lock()
+            .ok()
+            .and_then(|g| g.clone())
+            .filter(|u| u.has_update)
+            .map(|u| format!("发现新版本 v{}（立即更新）", u.latest_version));
+        (settings, update_label)
+    };
+    let (menu, _, _, _) =
+        build_app_menu(&app, &settings, update_label.as_deref()).map_err(|e| e.to_string())?;
+    if let Some(win) = app.get_webview_window("taskbar") {
+        win.popup_menu(&menu).map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -512,27 +712,33 @@ fn get_taskbar_theme(state: State<'_, AppState>) -> bool {
 }
 
 #[tauri::command]
-fn open_wizard(app: AppHandle) {
+async fn open_wizard(app: AppHandle) -> Result<(), String> {
     hide_popover_internal(&app);
     ensure_wizard_window(&app);
+    Ok(())
 }
 
 #[tauri::command]
-fn close_wizard(app: AppHandle, state: State<'_, AppState>) {
-    if let Ok(mut s) = state.settings.lock() {
-        if !s.onboarding_completed {
-            s.onboarding_completed = true;
-            let _ = save_settings(&s);
-        }
+async fn close_wizard(app: AppHandle) -> Result<(), String> {
+    {
+        let state = app.state::<AppState>();
+        if let Ok(mut s) = state.settings.lock() {
+            if !s.onboarding_completed {
+                s.onboarding_completed = true;
+                let _ = save_settings(&s);
+            }
+        };
     }
     if let Some(win) = app.get_webview_window("wizard") {
         let _ = win.close();
     }
+    Ok(())
 }
 
 #[tauri::command]
-fn quit_app(app: AppHandle) {
-    app.exit(0);
+async fn quit_app(app: AppHandle) -> Result<(), String> {
+    graceful_quit(app);
+    Ok(())
 }
 
 // =========================================================
@@ -549,7 +755,7 @@ fn get_settings(state: State<'_, AppState>) -> Result<AppSettings, String> {
 }
 
 #[tauri::command]
-fn update_settings(
+async fn update_settings(
     app: AppHandle,
     state: State<'_, AppState>,
     settings: AppSettings,
@@ -566,13 +772,18 @@ fn update_settings(
     if prev.auto_start != settings.auto_start {
         let _ = win32_taskbar::set_autostart(settings.auto_start);
     }
-    if prev.taskbar_strip_enabled != settings.taskbar_strip_enabled {
-        apply_taskbar_strip_visibility(&app, settings.taskbar_strip_enabled);
-    }
 
     save_settings(&settings).map_err(|e| e.to_string())?;
     if let Ok(mut guard) = state.settings.lock() {
         *guard = settings.clone();
+    }
+    sync_tray_checkmarks(&app, &settings);
+    if prev.taskbar_strip_enabled != settings.taskbar_strip_enabled {
+        let app_c = app.clone();
+        let enabled = settings.taskbar_strip_enabled;
+        let _ = app.run_on_main_thread(move || {
+            apply_taskbar_strip_visibility(&app_c, enabled);
+        });
     }
     let _ = app.emit("settings-changed", settings.clone());
     Ok(settings)
@@ -692,6 +903,11 @@ async fn check_for_updates(app: AppHandle) -> Result<UpdateInfo, String> {
         *guard = Some(info.clone());
     }
     if info.has_update {
+        if let Ok(guard) = state.tray_update_item.lock() {
+            if let Some(item) = guard.as_ref() {
+                let _ = item.set_text(format!("发现新版本 v{}（立即更新）", info.latest_version));
+            }
+        }
         let _ = app.emit("update-available", info.clone());
     }
     Ok(info)
@@ -740,7 +956,7 @@ async fn install_update_now(app: AppHandle) -> Result<(), String> {
     let app_exit = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(350));
-        app_exit.exit(0);
+        graceful_quit(app_exit);
     });
     Ok(())
 }
@@ -757,8 +973,11 @@ fn main() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            let app_c = app.clone();
             if argv.iter().any(|a| a == "--first-run") {
-                ensure_wizard_window(app);
+                tauri::async_runtime::spawn(async move {
+                    ensure_wizard_window(&app_c);
+                });
             } else {
                 show_popover(app, true);
             }
@@ -770,10 +989,15 @@ fn main() {
             settings: Mutex::new(settings.clone()),
             active_focus_key: Mutex::new(None),
             last_popover_blur: Mutex::new(None),
+            pending_toast: Mutex::new(None),
             latest_update: Mutex::new(None),
             updating: AtomicBool::new(false),
+            quitting: AtomicBool::new(false),
             taskbar_light: AtomicBool::new(initial_taskbar_light),
             unread_tray: AtomicBool::new(initial_unread),
+            tray_strip_item: Mutex::new(None),
+            tray_mute_item: Mutex::new(None),
+            tray_update_item: Mutex::new(None),
             _ipc_handle: Mutex::new(None),
         })
         .invoke_handler(tauri::generate_handler![
@@ -790,6 +1014,8 @@ fn main() {
             sync_active_focus_key,
             hide_popover,
             hide_toast,
+            take_pending_toast,
+            show_taskbar_context_menu,
             get_taskbar_theme,
             open_wizard,
             close_wizard,
@@ -811,48 +1037,27 @@ fn main() {
             check_for_updates,
             install_update_now,
         ])
+        .on_menu_event(|app, event| {
+            handle_menu_event(app, event.id().as_ref());
+        })
         .setup(move |app| {
             let handle = app.handle().clone();
 
-            // 1. Setup system tray & menu
-            let mi_toggle = MenuItem::with_id(app, "toggle", "呼出 / 收起面板", true, None::<&str>)?;
-            let mi_strip = CheckMenuItem::with_id(
-                app,
-                "toggle_strip",
-                "任务栏嵌入式待办条",
-                true,
-                settings.taskbar_strip_enabled,
-                None::<&str>,
-            )?;
-            let mi_mute = CheckMenuItem::with_id(
-                app,
-                "toggle_mute",
-                "静音后台通知提示",
-                true,
-                settings.muted,
-                None::<&str>,
-            )?;
-            let mi_wizard =
-                MenuItem::with_id(app, "wizard", "AI 工具接入与设置", true, None::<&str>)?;
-            let mi_update = MenuItem::with_id(app, "check_update", "检查更新", true, None::<&str>)?;
-            let sep = PredefinedMenuItem::separator(app)?;
-            let mi_quit = MenuItem::with_id(app, "quit", "退出 EasyTodo", true, None::<&str>)?;
-            let menu = Menu::with_items(
-                app,
-                &[
-                    &mi_toggle,
-                    &mi_strip,
-                    &mi_mute,
-                    &mi_wizard,
-                    &mi_update,
-                    &sep,
-                    &mi_quit,
-                ],
-            )?;
-
-            let mi_strip_c = mi_strip.clone();
-            let mi_mute_c = mi_mute.clone();
-            let mi_update_bg = mi_update.clone();
+            // 1. Setup system tray & unified context menu
+            let (menu, mi_strip, mi_mute, mi_update) = build_app_menu(&handle, &settings, None)?;
+            {
+                let state = app.state::<AppState>();
+                if let Ok(mut g) = state.tray_strip_item.lock() {
+                    *g = Some(mi_strip);
+                }
+                if let Ok(mut g) = state.tray_mute_item.lock() {
+                    *g = Some(mi_mute);
+                }
+                if let Ok(mut g) = state.tray_update_item.lock() {
+                    *g = Some(mi_update.clone());
+                };
+            }
+            let mi_update_bg = mi_update;
 
             TrayIconBuilder::with_id("main-tray")
                 .icon(tray_image(initial_taskbar_light, initial_unread))
@@ -869,45 +1074,6 @@ fn main() {
                         toggle_popover_internal(tray.app_handle());
                     }
                 })
-                .on_menu_event(move |app, event| match event.id().as_ref() {
-                    "toggle" => toggle_popover_internal(app),
-                    "toggle_strip" => {
-                        let state = app.state::<AppState>();
-                        let next_enabled = {
-                            if let Ok(mut s) = state.settings.lock() {
-                                s.taskbar_strip_enabled = !s.taskbar_strip_enabled;
-                                let _ = save_settings(&s);
-                                let _ = app.emit("settings-changed", s.clone());
-                                s.taskbar_strip_enabled
-                            } else {
-                                true
-                            }
-                        };
-                        let _ = mi_strip_c.set_checked(next_enabled);
-                        apply_taskbar_strip_visibility(app, next_enabled);
-                    }
-                    "toggle_mute" => {
-                        let state = app.state::<AppState>();
-                        let next_muted = {
-                            if let Ok(mut s) = state.settings.lock() {
-                                s.muted = !s.muted;
-                                let _ = save_settings(&s);
-                                let _ = app.emit("settings-changed", s.clone());
-                                s.muted
-                            } else {
-                                false
-                            }
-                        };
-                        let _ = mi_mute_c.set_checked(next_muted);
-                    }
-                    "wizard" => ensure_wizard_window(app),
-                    "check_update" => {
-                        ensure_wizard_window(app);
-                        let _ = app.emit("trigger-update-check", ());
-                    }
-                    "quit" => app.exit(0),
-                    _ => {}
-                })
                 .build(app)?;
 
             // 2. Popover blur-to-hide (WS_EX_NOACTIVATE taskbar strip never steals focus, so clicks work cleanly)
@@ -918,20 +1084,31 @@ fn main() {
                 let pop_app = handle.clone();
                 pop.on_window_event(move |ev| {
                     if let WindowEvent::Focused(false) = ev {
-                        let state = pop_app.state::<AppState>();
-                        if let Ok(mut blur) = state.last_popover_blur.lock() {
-                            *blur = Some(Instant::now());
+                        let visible = pop_app
+                            .get_webview_window("popover")
+                            .and_then(|w| w.is_visible().ok())
+                            .unwrap_or(false);
+                        if visible {
+                            let state = pop_app.state::<AppState>();
+                            if let Ok(mut blur) = state.last_popover_blur.lock() {
+                                *blur = Some(Instant::now());
+                            }
+                            hide_popover_internal(&pop_app);
                         }
-                        hide_popover_internal(&pop_app);
                     }
                 });
             }
 
             // 3. Configure non-activating tool windows for taskbar strip & toast
-            if let Some(toast) = app.get_webview_window("toast") {
-                if let Some(hwnd) = hwnd_of(&toast) {
-                    win32_taskbar::apply_non_activating_tool_window(hwnd);
-                }
+            let pop_hwnd = app.get_webview_window("popover").as_ref().and_then(hwnd_of);
+            let toast_hwnd = app.get_webview_window("toast").as_ref().and_then(hwnd_of);
+            let strip_hwnd = app.get_webview_window("taskbar").as_ref().and_then(hwnd_of);
+            if let Some(hwnd) = toast_hwnd {
+                win32_taskbar::apply_non_activating_tool_window(hwnd);
+            }
+            if let Some(hwnd) = strip_hwnd {
+                win32_taskbar::apply_non_activating_tool_window(hwnd);
+                win32_taskbar::watch_taskbar_order(hwnd, pop_hwnd, toast_hwnd);
             }
             apply_taskbar_strip_visibility(&handle, settings.taskbar_strip_enabled);
 
@@ -961,39 +1138,33 @@ fn main() {
                 }
             }
 
-            // 6. Lightweight background taskbar geometry & theme tracker
+            // 6. Lightweight background taskbar geometry, Z-order & theme tracker
             let track_app = handle.clone();
             std::thread::Builder::new()
                 .name("easytodo-taskbar-tracker".into())
                 .spawn(move || {
-                    let mut last_geo: Option<win32_taskbar::TaskbarGeometry> = None;
                     loop {
-                        std::thread::sleep(Duration::from_millis(1200));
-                        let enabled = track_app
-                            .state::<AppState>()
-                            .settings
-                            .lock()
-                            .map(|s| s.taskbar_strip_enabled)
-                            .unwrap_or(false);
-                        let geo = win32_taskbar::query_taskbar_geometry();
-                        if let Some(g) = geo {
-                            let state = track_app.state::<AppState>();
-                            let prev_light = state.taskbar_light.swap(g.taskbar_light, Ordering::SeqCst);
-                            if prev_light != g.taskbar_light {
-                                refresh_tray_icon(&track_app);
-                                if let Some(tb) = track_app.get_webview_window("taskbar") {
-                                    let _ = tb.emit("taskbar-theme", g.taskbar_light);
+                        std::thread::sleep(Duration::from_millis(350));
+                        if track_app.state::<AppState>().quitting.load(Ordering::SeqCst) {
+                            break;
+                        }
+                        let app = track_app.clone();
+                        if track_app
+                            .run_on_main_thread(move || {
+                                let state = app.state::<AppState>();
+                                if state.quitting.load(Ordering::SeqCst) {
+                                    return;
                                 }
-                            }
-                            if enabled && last_geo != Some(g) {
-                                if let Some(tb) = track_app.get_webview_window("taskbar") {
-                                    let scale = tb.scale_factor().unwrap_or(1.0);
-                                    if let Some(hwnd) = hwnd_of(&tb) {
-                                        win32_taskbar::position_taskbar_strip(hwnd, scale);
-                                    }
-                                }
-                                last_geo = Some(g);
-                            }
+                                let enabled = state
+                                    .settings
+                                    .lock()
+                                    .map(|settings| settings.taskbar_strip_enabled)
+                                    .unwrap_or(false);
+                                apply_taskbar_strip_visibility(&app, enabled);
+                            })
+                            .is_err()
+                        {
+                            break;
                         }
                     }
                 })?;

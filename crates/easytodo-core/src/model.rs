@@ -235,6 +235,7 @@ pub struct IpcEvent {
 pub enum IntegrationStatus {
     Connected,
     Pending,
+    Manual,
     UpdateNeeded,
     NotInstalled,
     Error,

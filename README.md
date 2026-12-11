@@ -7,7 +7,7 @@
 - **极简常驻与任务栏待办条**：常驻 Windows 系统托盘，支持在任务栏托盘左侧嵌入全透明无底框「任务栏待办条」（类似任务栏歌词，滚轮切条、单击聚焦定位、再点当前条收起）；全局快捷键秒呼秒记，失焦自动收起，绝不加多余重型功能。
 - **AI 原生协作（MCP + Skill）**：内置独立单文件 `easytodo-mcp.exe` 与官方配套 `SKILL.md`——做项目时顺手记待办，收到飞书/微信/QQ 消息截图直接丢给现有 AI 客户端提炼建待办（**零内置模型、零 API Key 配置**）。
 - **更清晰的自动完结**：AI 会话解决对应任务后自动划掉待办并附一句明确原因，任务栏待办条原地亮翡翠绿对勾划掉 3 秒、右下角 3 秒无焦点反馈卡、托盘未读角标、「今日已完结」区直显留痕与一键撤销。
-- **开箱即用一键接入**：免管理员权限 Windows 单用户安装至 `%LocalAppData%\EasyTodo`（确保 MCP 路径永不断链），首次启动自动扫描本机 AI 工具（T3 Code、Claude Code / Claude Desktop、Codex CLI、Antigravity / Gemini CLI、Cursor、Windsurf、VS Code），备份原配置后无损增量注册 MCP 与 Skill，并支持一键取消接入。
+- **AI 工具接入**：免管理员权限安装至 `%LocalAppData%\EasyTodo`。首次启动扫描本机 AI 工具，支持一键接入的独立客户端会先备份原配置。T3 Code 在自己的环境中统一配置 MCP。
 - **GitHub Release 自动检查与一键更新**：内置基于 Windows 原生 WinINet（自动继承系统代理）的更新器，启动时静默检测 GitHub Releases 最新版本；发现新版本后在托盘菜单、右下角轻量提示与设置侧栏高亮翡翠绿「更新」按钮，点击即可流式下载、校验并无感覆盖重启升级（保留全部待办数据与 AI 配置）。
 
 ---
@@ -28,6 +28,16 @@ easytodo/
 ├── docs/                   # PRD、设计决策、架构、UI 与 AI 集成规范
 └── assets/                 # 极简几何 Logo、线性图标与第三方官方透明图标
 ```
+
+---
+
+## 接入 T3 Code
+
+1. 在 EasyTodo 的「AI 工具接入 → 手动配置」中复制 MCP 命令路径。
+2. 在 T3 Code 的 **Settings → Tools** 添加名为 `easytodo` 的 MCP Server。使用 `stdio`，将路径填入 **Command**，**Args** 留空。
+3. 新开 T3 Code 会话，使用支持 MCP 的 Harness（如 Codex、Claude Code 或 Antigravity）查询待办，确认工具已加载。
+
+T3 Code 按环境管理 MCP，由当前会话所选的 Harness 调用。独立启动的 Codex CLI、Claude Code 或 Antigravity 在各自的配置中接入。如果 T3 Code 的 **Found in your agents** 已列出 EasyTodo，可直接添加到当前环境。需要截图提炼或自动完结时，可另外从 EasyTodo 导出 `SKILL.md`，按所用 Harness 的方式安装。详见 [AI 集成说明](docs/AI_INTEGRATION.md#32-t3-code-环境接入)。
 
 ---
 

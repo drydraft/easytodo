@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="sl-p1" x1="16" y1="14" x2="94" y2="66" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#9BE8CA"/>
+      <stop offset="100%" stop-color="#6DD8B0"/>
+    </linearGradient>
+    <linearGradient id="sl-p2" x1="14" y1="30" x2="104" y2="88" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#34D399"/>
+      <stop offset="100%" stop-color="#10B276"/>
+    </linearGradient>
+    <linearGradient id="sl-p3l" x1="14" y1="64" x2="58" y2="106" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#10B276"/>
+      <stop offset="100%" stop-color="#08724B"/>
+    </linearGradient>
+    <linearGradient id="sl-p3r" x1="40" y1="112" x2="114" y2="38" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B6D49"/>
+      <stop offset="48%" stop-color="#10B276"/>
+      <stop offset="100%" stop-color="#34D399"/>
+    </linearGradient>
+  </defs>
+  <path d="M27 33L44 50L80 14C83 11 87.8 11 90.8 14L93.4 16.6C96.4 19.6 96.4 24.4 93.4 27.4L50 70.8C46.7 74.1 41.3 74.1 38 70.8L15 47.8C12 44.8 12 40 15 37L17.6 34.4C20.2 31.8 24.4 31.8 27 33Z" fill="url(#sl-p1)"/>
+  <path d="M26 51.5L45.5 71L90 26.5C93 23.5 97.8 23.5 100.8 26.5L103.4 29.1C106.4 32.1 106.4 36.9 103.4 39.9L51.5 91.8C48.2 95.1 42.8 95.1 39.5 91.8L14 66.3C11 63.3 11 58.5 14 55.5L16.6 52.9C19.2 50.3 23.4 50.3 26 51.5Z" fill="url(#sl-p2)"/>
+  <path d="M13.5 75.5L21.8 67.2C25.1 63.9 30.5 63.9 33.8 67.2L60.2 93.6L47.6 106.2C44.3 109.5 38.9 109.5 35.6 106.2L13.5 84.1C11.1 81.7 11.1 77.9 13.5 75.5Z" fill="url(#sl-p3l)"/>
+  <path d="M40.5 95L98.5 37C101.8 33.7 107.2 33.7 110.5 37L114.8 41.3C118.1 44.6 118.1 50 114.8 53.3L56.2 111.9C51.9 116.2 44.9 116.2 40.6 111.9L40 111.3C36 107.3 36 99.5 40.5 95Z" fill="url(#sl-p3r)"/>
+</svg>

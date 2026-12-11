@@ -77,6 +77,7 @@ export interface IpcEvent {
 export type IntegrationStatus =
   | 'connected'
   | 'pending'
+  | 'manual'
   | 'update_needed'
   | 'not_installed'
   | 'error';

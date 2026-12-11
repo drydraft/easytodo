@@ -1,4 +1,80 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#ea580c"/>
-  <text x="32" y="32" dy="0.35em" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="32" font-weight="600" fill="#ffffff">E</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="em-bg" x1="72" y1="20" x2="444" y2="496" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#17211E"/>
+      <stop offset="44%" stop-color="#0F1413"/>
+      <stop offset="100%" stop-color="#080A0A"/>
+    </linearGradient>
+    <radialGradient id="em-ambient" cx="68%" cy="28%" r="64%">
+      <stop offset="0%" stop-color="#10B276" stop-opacity="0.40"/>
+      <stop offset="48%" stop-color="#34D399" stop-opacity="0.13"/>
+      <stop offset="100%" stop-color="#080A0A" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="em-floor" cx="34%" cy="84%" r="52%">
+      <stop offset="0%" stop-color="#0B7E54" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#080A0A" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="em-rim" x1="256" y1="20" x2="256" y2="492" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.25"/>
+      <stop offset="28%" stop-color="#6EE7B7" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.03"/>
+    </linearGradient>
+    <linearGradient id="em-p1" x1="112" y1="100" x2="352" y2="256" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1D7A58" stop-opacity="0.64"/>
+      <stop offset="100%" stop-color="#0E4A35" stop-opacity="0.44"/>
+    </linearGradient>
+    <linearGradient id="em-p1-edge" x1="110" y1="110" x2="356" y2="110" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#A7F3D0" stop-opacity="0.30"/>
+      <stop offset="100%" stop-color="#6EE7B7" stop-opacity="0.15"/>
+    </linearGradient>
+    <linearGradient id="em-p2" x1="94" y1="184" x2="392" y2="288" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#22C98A" stop-opacity="0.92"/>
+      <stop offset="52%" stop-color="#10B276" stop-opacity="0.88"/>
+      <stop offset="100%" stop-color="#0B7D53" stop-opacity="0.80"/>
+    </linearGradient>
+    <linearGradient id="em-p2-edge" x1="96" y1="184" x2="392" y2="140" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#D1FAE5" stop-opacity="0.48"/>
+      <stop offset="100%" stop-color="#6EE7B7" stop-opacity="0.24"/>
+    </linearGradient>
+    <linearGradient id="em-p3-left" x1="86" y1="254" x2="238" y2="400" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3AD39A"/>
+      <stop offset="48%" stop-color="#10B276"/>
+      <stop offset="100%" stop-color="#09734C"/>
+    </linearGradient>
+    <linearGradient id="em-p3-right" x1="176" y1="400" x2="424" y2="148" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#10B276"/>
+      <stop offset="34%" stop-color="#4AE0A7"/>
+      <stop offset="72%" stop-color="#C6FBE6"/>
+      <stop offset="100%" stop-color="#F2FFFA"/>
+    </linearGradient>
+    <linearGradient id="em-blade-rim" x1="204" y1="364" x2="416" y2="152" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#A7F3D0" stop-opacity="0.42"/>
+      <stop offset="60%" stop-color="#FFFFFF" stop-opacity="0.84"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.96"/>
+    </linearGradient>
+    <filter id="em-drop-mid" x="52" y="100" width="388" height="292" filterUnits="userSpaceOnUse">
+      <feDropShadow dx="0" dy="14" stdDeviation="14" flood-color="#040807" flood-opacity="0.60"/>
+    </filter>
+    <filter id="em-drop-front" x="50" y="218" width="236" height="222" filterUnits="userSpaceOnUse">
+      <feDropShadow dx="0" dy="16" stdDeviation="15" flood-color="#030706" flood-opacity="0.70"/>
+    </filter>
+    <filter id="em-drop-blade" x="134" y="124" width="330" height="330" filterUnits="userSpaceOnUse">
+      <feDropShadow dx="-10" dy="16" stdDeviation="14" flood-color="#040B08" flood-opacity="0.64"/>
+    </filter>
+  </defs>
+  <rect x="20" y="20" width="472" height="472" rx="112" fill="url(#em-bg)"/>
+  <rect x="20" y="20" width="472" height="472" rx="112" fill="url(#em-ambient)"/>
+  <rect x="20" y="20" width="472" height="472" rx="112" fill="url(#em-floor)"/>
+  <rect x="22" y="22" width="468" height="468" rx="110" stroke="url(#em-rim)" stroke-width="4"/>
+  <path d="M135 147L193 205L313 85C322.4 75.6 337.6 75.6 347 85L353 91C362.4 100.4 362.4 115.6 353 125L212 266C201.5 276.5 184.5 276.5 174 266L99 191C89.6 181.6 89.6 166.4 99 157L105 151C113.3 142.7 126.7 142.7 135 147Z" fill="url(#em-p1)" stroke="url(#em-p1-edge)" stroke-width="2.5"/>
+  <g filter="url(#em-drop-mid)">
+    <path d="M133 209L197 273L343 127C352.4 117.6 367.6 117.6 377 127L383 133C392.4 142.4 392.4 157.6 383 167L216 334C205.5 344.5 188.5 344.5 178 334L97 253C87.6 243.6 87.6 228.4 97 219L103 213C111.3 204.7 124.7 204.7 133 209Z" fill="url(#em-p2)" stroke="url(#em-p2-edge)" stroke-width="2.5"/>
+  </g>
+  <g filter="url(#em-drop-front)">
+    <path d="M95 286L119 262C129.5 251.5 146.5 251.5 157 262L241 346L203 384C192.5 394.5 175.5 394.5 165 384L95 314C87.2 306.2 87.2 293.8 95 286Z" fill="url(#em-p3-left)"/>
+  </g>
+  <g filter="url(#em-drop-blade)">
+    <path d="M180 348L364 164C374.5 153.5 391.5 153.5 402 164L416 178C426.5 188.5 426.5 205.5 416 216L230 402C216.2 415.8 193.8 415.8 180 402L178 400C165.4 387.4 165.4 362.6 180 348Z" fill="url(#em-p3-right)"/>
+    <path d="M183 349.5L365.5 167C374.8 157.7 389.9 157.7 399.2 167L413 180.8C422.3 190.1 422.3 205.2 413 214.5L228.5 399C216.1 411.4 195.9 411.4 183.5 399L181.5 397C170.2 385.7 170.2 362.3 183 349.5Z" stroke="url(#em-blade-rim)" stroke-width="2.5"/>
+  </g>
 </svg>

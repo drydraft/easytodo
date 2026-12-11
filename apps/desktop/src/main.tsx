@@ -9,9 +9,23 @@ import { ToastView } from './views/ToastView';
 import { WizardView } from './views/WizardView';
 import './styles.css';
 
-function applyTheme(theme: string) {
+export function applyTheme(theme: string) {
   const mode = theme === 'light' || theme === 'dark' ? theme : 'system';
+  const metaValue = mode === 'system' ? 'light dark' : mode;
   document.documentElement.setAttribute('data-theme', mode);
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
+  if (meta) {
+    meta.content = metaValue;
+  }
+  try {
+    if (mode === 'system') {
+      localStorage.removeItem('easytodo-color-scheme');
+    } else {
+      localStorage.setItem('easytodo-color-scheme', mode);
+    }
+  } catch {
+    // storage may be unavailable in restricted contexts
+  }
 }
 
 function App() {
@@ -19,11 +33,33 @@ function App() {
   const winType = params.get('window') || 'popover';
 
   useEffect(() => {
-    api.getSettings().then((s) => applyTheme(s.theme)).catch(() => applyTheme('system'));
+    api
+      .getSettings()
+      .then((s) => applyTheme(s.theme))
+      .catch(() => applyTheme('system'));
+
     const unlistenPromise = listen<AppSettings>('settings-changed', (ev) => {
       applyTheme(ev.payload.theme);
     });
+
+    const onStorage = (ev: StorageEvent) => {
+      if (ev.key === 'easytodo-color-scheme') {
+        applyTheme(ev.newValue || 'system');
+      }
+    };
+    const onContextMenu = (ev: MouseEvent) => {
+      const target = ev.target as HTMLElement | null;
+      if (target?.closest('input, textarea, [contenteditable="true"], .code-box')) {
+        return;
+      }
+      ev.preventDefault();
+    };
+    window.addEventListener('storage', onStorage);
+    window.addEventListener('contextmenu', onContextMenu);
+
     return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('contextmenu', onContextMenu);
       unlistenPromise.then((u) => u());
     };
   }, []);

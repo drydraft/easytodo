@@ -60,7 +60,7 @@
 | **即时后台反馈** | 任务栏原地划掉 + 轻量提示条 + 托盘角标 | AI 自动划掉待办时，任务栏待办条原地呈现翡翠绿对勾与删除线动效 3 秒再平滑切至下一条，同时可选右下角 3 秒无焦点提示条与托盘未读角标（支持一键静音） |
 | **MCP Server** | 独立 `easytodo-mcp.exe` | 标准 stdio MCP，提供待办增删改查、批量新建、带原因完结、恢复与项目列表能力；变更实时同步桌面端 |
 | **配套 Skill** | 官方 `SKILL.md` | 教 AI 何时轻量查待办、如何从消息截图提炼精简待办并防重、以及确认解决后如何自动划掉并写明原因 |
-| **AI 工具扫描向导** | 自动扫描 + 一键注册/卸载 | 首批覆盖 T3 Code、Claude Code / Desktop、Codex CLI / App、Antigravity / Gemini CLI、Cursor / Windsurf / VS Code；提供通用 MCP JSON 复制与 Skill 导出兜底 |
+| **AI 工具接入向导** | 扫描客户端并显示相应接入方式 | T3 Code 在 **Settings → Tools** 配置环境级 MCP。支持直接注册的独立客户端可一键接入或移除。向导提供通用 MCP JSON 复制及 Skill 导出 |
 | **数据可迁移** | 自定义目录与导出 | 默认存于 `%AppData%\EasyTodo`，支持切换数据目录、支持一键导出为 Markdown / JSON |
 
 ### 3.2 明确不做（防臃肿红线清单）

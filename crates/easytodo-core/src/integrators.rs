@@ -8,6 +8,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use toml_edit::{Array, DocumentMut, Item, Table, Value as TomlValue};
 
+const T3_MCP_SETTINGS: &str = "在 T3 Code 的 Settings → Tools 中管理 EasyTodo MCP";
+
 #[derive(Debug, Clone)]
 pub struct ClientEnv {
     pub home_dir: PathBuf,
@@ -41,6 +43,8 @@ impl ClientEnv {
 
 #[derive(Debug, Clone)]
 enum ConfigFormat {
+    /// The client manages its own environment-level MCP registrations.
+    Manual,
     /// Standard JSON `{ "mcpServers": { "easytodo": { "command": "...", "args": [] } } }`
     JsonMcpServers,
     /// VS Code JSON `{ "servers": { "easytodo": { "type": "stdio", "command": "...", "args": [] } } }`
@@ -99,6 +103,9 @@ pub fn register_client_with_env(
             target.name
         )));
     }
+    if matches!(target.format, ConfigFormat::Manual) {
+        return Err(CoreError::Integration(T3_MCP_SETTINGS.into()));
+    }
 
     let mut backup_paths = Vec::new();
     for cfg_path in &target.config_paths {
@@ -106,6 +113,7 @@ pub fn register_client_with_env(
             backup_paths.push(bak.to_string_lossy().to_string());
         }
         match target.format {
+            ConfigFormat::Manual => unreachable!(),
             ConfigFormat::JsonMcpServers => merge_json_mcp(cfg_path, "mcpServers", false, mcp_exe)?,
             ConfigFormat::JsonVsCodeServers => merge_json_mcp(cfg_path, "servers", true, mcp_exe)?,
             ConfigFormat::TomlMcpServers => merge_toml_mcp(cfg_path, mcp_exe)?,
@@ -137,6 +145,9 @@ pub fn unregister_client_with_env(
         .into_iter()
         .find(|t| t.id == client_id)
         .ok_or_else(|| CoreError::NotFound(format!("未知 AI 工具: {client_id}")))?;
+    if matches!(target.format, ConfigFormat::Manual) {
+        return Err(CoreError::Integration(T3_MCP_SETTINGS.into()));
+    }
 
     let mut backup_paths = Vec::new();
     for cfg_path in &target.config_paths {
@@ -145,6 +156,7 @@ pub fn unregister_client_with_env(
                 backup_paths.push(bak.to_string_lossy().to_string());
             }
             match target.format {
+                ConfigFormat::Manual => unreachable!(),
                 ConfigFormat::JsonMcpServers => remove_json_mcp(cfg_path, "mcpServers")?,
                 ConfigFormat::JsonVsCodeServers => remove_json_mcp(cfg_path, "servers")?,
                 ConfigFormat::TomlMcpServers => remove_toml_mcp(cfg_path)?,
@@ -192,34 +204,17 @@ pub fn standard_mcp_json_snippet() -> String {
 fn build_targets(env: &ClientEnv) -> Vec<ClientTarget> {
     let mut targets = Vec::new();
 
-    // 1. T3 Code (discovers Antigravity provider dirs under ~/.t3/userdata/providers/antigravity/*/config)
-    let t3_root = env.home_dir.join(".t3");
-    let t3_installed = t3_root.is_dir() || (env.check_path_cli && command_exists("t3"));
-    let mut t3_configs = Vec::new();
-    let mut t3_skills = Vec::new();
-    let agy_providers = t3_root.join("userdata").join("providers").join("antigravity");
-    if let Ok(entries) = fs::read_dir(&agy_providers) {
-        for entry in entries.flatten() {
-            let cfg_dir = entry.path().join("config");
-            if cfg_dir.is_dir() {
-                t3_configs.push(cfg_dir.join("mcp_config.json"));
-                t3_skills.push(cfg_dir.join("skills").join("easytodo").join("SKILL.md"));
-            }
-        }
-    }
-    if t3_configs.is_empty() && t3_installed {
-        // Fallback path if T3 is installed without initialized Antigravity profile yet
-        t3_configs.push(t3_root.join("userdata").join("mcp_config.json"));
-        t3_skills.push(t3_root.join("skills").join("easytodo").join("SKILL.md"));
-    }
+    // 1. T3 Code manages MCP servers for the environment in Settings → Tools.
+    let t3_installed = env.home_dir.join(".t3").is_dir()
+        || (env.check_path_cli && command_exists("t3"));
     targets.push(ClientTarget {
         id: "t3code",
         name: "T3 Code",
         icon_key: "t3code",
-        format: ConfigFormat::JsonMcpServers,
+        format: ConfigFormat::Manual,
         installed: t3_installed,
-        config_paths: t3_configs,
-        skill_files: t3_skills,
+        config_paths: vec![],
+        skill_files: vec![],
     });
 
     // 2. Claude Code
@@ -258,7 +253,7 @@ fn build_targets(env: &ClientEnv) -> Vec<ClientTarget> {
     let agy_installed = gemini_dir.is_dir() || (env.check_path_cli && command_exists("agy"));
     targets.push(ClientTarget {
         id: "antigravity",
-        name: "Antigravity",
+        name: "Antigravity（独立）",
         icon_key: "antigravity",
         format: ConfigFormat::JsonMcpServers,
         installed: agy_installed,
@@ -331,6 +326,22 @@ fn build_targets(env: &ClientEnv) -> Vec<ClientTarget> {
 }
 
 fn evaluate_target(target: ClientTarget, expected_mcp: &Path) -> DetectedClient {
+    if target.installed && matches!(target.format, ConfigFormat::Manual) {
+        return DetectedClient {
+            id: target.id.into(),
+            name: target.name.into(),
+            icon_key: target.icon_key.into(),
+            version: None,
+            installed: true,
+            connected: false,
+            status: IntegrationStatus::Manual,
+            status_detail: Some(T3_MCP_SETTINGS.into()),
+            config_path: None,
+            skill_path: None,
+            tooltip: T3_MCP_SETTINGS.into(),
+        };
+    }
+
     let first_cfg = target
         .config_paths
         .first()
@@ -446,6 +457,7 @@ fn inspect_registered_command(path: &Path, format: &ConfigFormat) -> Result<Opti
     }
 
     match format {
+        ConfigFormat::Manual => Ok(None),
         ConfigFormat::JsonMcpServers => {
             let val: Value = serde_json::from_str(trimmed)?;
             Ok(val
@@ -625,6 +637,43 @@ fn command_exists(name: &str) -> bool {
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[test]
+    fn t3_code_requires_environment_configuration() {
+        let dir = tempdir().unwrap();
+        let env = ClientEnv {
+            home_dir: dir.path().join("home"),
+            appdata_dir: dir.path().join("appdata"),
+            local_appdata_dir: dir.path().join("local"),
+            backups_dir: dir.path().join("backups"),
+            check_path_cli: false,
+        };
+        let mcp = env.local_appdata_dir.join("EasyTodo/easytodo-mcp.exe");
+        let private_config = env
+            .home_dir
+            .join(".t3/userdata/providers/antigravity/profile/config");
+        let legacy_file = private_config.join("mcp_config.json");
+        fs::create_dir_all(&private_config).unwrap();
+        let legacy_content = json!({"mcpServers": {"easytodo": {"command": mcp}}});
+        fs::write(&legacy_file, legacy_content.to_string()).unwrap();
+        let legacy_skill = private_config.join("skills/easytodo/SKILL.md");
+        fs::create_dir_all(legacy_skill.parent().unwrap()).unwrap();
+        fs::write(&legacy_skill, EMBEDDED_SKILL_MD).unwrap();
+
+        let client = scan_clients_with_env(&env, &mcp)
+            .into_iter()
+            .find(|client| client.id == "t3code")
+            .unwrap();
+        assert!(client.installed);
+        assert!(!client.connected);
+        assert_eq!(client.status, IntegrationStatus::Manual);
+        assert!(client.config_path.is_none());
+        assert!(register_client_with_env(&env, "t3code", &mcp).is_err());
+        assert!(unregister_client_with_env(&env, "t3code").is_err());
+        assert_eq!(fs::read_to_string(legacy_file).unwrap(), legacy_content.to_string());
+        assert_eq!(fs::read_to_string(legacy_skill).unwrap(), EMBEDDED_SKILL_MD);
+        assert!(!env.backups_dir.exists());
+    }
 
     #[test]
     fn lossless_json_toml_merge_backup_and_unregister() {
