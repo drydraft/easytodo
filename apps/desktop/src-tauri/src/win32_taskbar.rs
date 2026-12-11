@@ -135,7 +135,7 @@ mod imp {
         unsafe { FindWindowW(wide("Shell_TrayWnd").as_ptr(), std::ptr::null()) }
     }
 
-    fn taskbar_strip_rect(shell: HWND, scale_factor: f64) -> Option<ScreenRect> {
+    fn taskbar_strip_rect(shell: HWND, scale_factor: f64, width_logical: f64) -> Option<ScreenRect> {
         let tray_cls = wide("TrayNotifyWnd");
         if shell.is_null() || unsafe { IsWindowVisible(shell) } == 0 {
             return None;
@@ -182,11 +182,12 @@ mod imp {
         };
 
         let gap_right = (6.0 * scale_factor).round() as i32;
-        let reserved_left = (140.0 * scale_factor).round() as i32;
+        let reserved_left = (120.0 * scale_factor).round() as i32;
         let right = tray_left - gap_right;
-        let width = ((268.0 * scale_factor).round() as i32)
+        let clamped_logical = width_logical.clamp(112.0, 420.0);
+        let width = ((clamped_logical * scale_factor).round() as i32)
             .min(right - shell_rect.left - reserved_left);
-        if width < (160.0 * scale_factor).round() as i32 {
+        if width < (100.0 * scale_factor).round() as i32 {
             return None;
         }
 
@@ -409,11 +410,20 @@ mod imp {
         }
     }
 
-    pub fn sync_taskbar_strip(hwnd_raw: isize, scale_factor: f64, enabled: bool) {
+    pub fn sync_taskbar_strip(
+        hwnd_raw: isize,
+        scale_factor: f64,
+        enabled: bool,
+        width_logical: f64,
+    ) {
         let hwnd = hwnd_raw as HWND;
         let visible = unsafe { IsWindowVisible(hwnd) } != 0;
         let shell = primary_taskbar();
-        let bounds = if enabled { taskbar_strip_rect(shell, scale_factor) } else { None };
+        let bounds = if enabled {
+            taskbar_strip_rect(shell, scale_factor, width_logical)
+        } else {
+            None
+        };
         let Some(bounds) = bounds else {
             if visible {
                 unsafe { ShowWindow(hwnd, SW_HIDE) };
@@ -561,7 +571,13 @@ mod imp {
         _toast_hwnd: Option<isize>,
     ) {
     }
-    pub fn sync_taskbar_strip(_hwnd_raw: isize, _scale_factor: f64, _enabled: bool) {}
+    pub fn sync_taskbar_strip(
+        _hwnd_raw: isize,
+        _scale_factor: f64,
+        _enabled: bool,
+        _width_logical: f64,
+    ) {
+    }
     pub fn position_popover_above_tray(_hwnd_raw: isize, _scale_factor: f64, _w: f64, _h: f64) {}
     pub fn position_toast_bottom_right(_hwnd_raw: isize, _scale_factor: f64, _w: f64, _h: f64) {}
     pub fn set_autostart(_enabled: bool) -> Result<(), String> { Ok(()) }

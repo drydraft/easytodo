@@ -30,6 +30,16 @@ const EMPTY_SNAP: TodoSnapshot = {
 
 const DEFAULT_MANUAL_REASONS = new Set(['手动划掉', '从任务栏划掉', '已完结', '']);
 
+type UndoAction =
+  | { kind: 'complete'; id: string; title: string }
+  | {
+      kind: 'delete';
+      title: string;
+      project: string | null;
+      note: string | null;
+      pinned: boolean;
+    };
+
 function isImeComposing(e: React.KeyboardEvent): boolean {
   return e.nativeEvent.isComposing || e.keyCode === 229;
 }
@@ -38,6 +48,7 @@ export function PopoverView() {
   const [snap, setSnap] = useState<TodoSnapshot>(EMPTY_SNAP);
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [quickText, setQuickText] = useState('');
+  const [suggestIdx, setSuggestIdx] = useState(0);
   const [filter, setFilter] = useState<string>('__all__');
   const [activeFocusKey, setActiveFocusKey] = useState<string | null>(null);
   const [selectedIdx, setSelectedIdx] = useState<number>(-1);
@@ -45,6 +56,7 @@ export function PopoverView() {
   const [editTitle, setEditTitle] = useState('');
   const [editNote, setEditNote] = useState('');
   const [editProject, setEditProject] = useState('');
+  const [undoBar, setUndoBar] = useState<UndoAction | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyHidden, setHistoryHidden] = useState(true);
   const [historyQuery, setHistoryQuery] = useState('');
@@ -54,10 +66,19 @@ export function PopoverView() {
   const editTitleRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const historyBodyRef = useRef<HTMLDivElement>(null);
+  const undoTimerRef = useRef<number | null>(null);
   const snapRef = useRef(snap);
   snapRef.current = snap;
   const filterRef = useRef(filter);
   filterRef.current = filter;
+
+  const showUndoBar = useCallback((action: UndoAction) => {
+    setUndoBar(action);
+    if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+    undoTimerRef.current = window.setTimeout(() => {
+      setUndoBar(null);
+    }, 4200);
+  }, []);
 
   const refresh = useCallback(async () => {
     try {
@@ -141,9 +162,47 @@ export function PopoverView() {
     ];
 
     return () => {
+      if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
       unlisteners.forEach((p) => p.then((u) => u()));
     };
   }, [refresh, scrollAndFocus]);
+
+  // All known project names (from open + todayDone + history) for fast # autocomplete
+  const knownProjects = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const t of snap.open) {
+      if (t.project) counts.set(t.project, (counts.get(t.project) ?? 0) + 1);
+    }
+    for (const t of snap.todayDone) {
+      if (t.project && !counts.has(t.project)) counts.set(t.project, 0);
+    }
+    for (const t of snap.history) {
+      if (t.project && !counts.has(t.project)) counts.set(t.project, 0);
+    }
+    return Array.from(counts.entries()).map(([name, openCount]) => ({ name, openCount }));
+  }, [snap.open, snap.todayDone, snap.history]);
+
+  // Detect active trailing #project fragment in Quick-Add
+  const hashMatch = useMemo(() => quickText.match(/(?:^|\s)#([^\s#]*)$/), [quickText]);
+  const projectSuggestions = useMemo(() => {
+    if (!hashMatch) return [];
+    const query = hashMatch[1].toLowerCase();
+    return knownProjects
+      .filter((p) => p.name.toLowerCase().includes(query) && p.name.toLowerCase() !== query)
+      .slice(0, 5);
+  }, [hashMatch, knownProjects]);
+
+  useEffect(() => {
+    setSuggestIdx(0);
+  }, [hashMatch?.[1]]);
+
+  const applyProjectSuggestion = useCallback(
+    (projName: string) => {
+      setQuickText((prev) => prev.replace(/#[^\s#]*$/, `#${projName} `));
+      quickInputRef.current?.focus();
+    },
+    [],
+  );
 
   const filterTabs = useMemo(() => {
     const counts: Record<string, number> = { __all__: snap.open.length, __none__: 0 };
@@ -224,6 +283,10 @@ export function PopoverView() {
     setEditingId(null);
   }, [editingId, editTitle, editNote, editProject]);
 
+  const cancelEdit = useCallback(() => {
+    setEditingId(null);
+  }, []);
+
   const startEdit = useCallback(
     async (todo: Todo) => {
       if (editingId === todo.id) {
@@ -242,6 +305,57 @@ export function PopoverView() {
     [editingId, saveEdit],
   );
 
+  const handleCompleteTodo = useCallback(
+    (todo: Todo) => {
+      if (activeFocusKey === `open:${todo.id}`) setActiveFocusKey(null);
+      if (editingId === todo.id) setEditingId(null);
+      api
+        .completeTodo(todo.id, '手动划掉')
+        .then(() => showUndoBar({ kind: 'complete', id: todo.id, title: todo.title }))
+        .catch(() => {});
+    },
+    [activeFocusKey, editingId, showUndoBar],
+  );
+
+  const handleDeleteTodo = useCallback(
+    (todo: Todo) => {
+      if (activeFocusKey === `open:${todo.id}`) setActiveFocusKey(null);
+      if (editingId === todo.id) setEditingId(null);
+      api
+        .deleteTodo(todo.id)
+        .then(() =>
+          showUndoBar({
+            kind: 'delete',
+            title: todo.title,
+            project: todo.project,
+            note: todo.note,
+            pinned: todo.pinned,
+          }),
+        )
+        .catch(() => {});
+    },
+    [activeFocusKey, editingId, showUndoBar],
+  );
+
+  const executeUndo = useCallback(() => {
+    if (!undoBar) return;
+    const action = undoBar;
+    setUndoBar(null);
+    if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+    if (action.kind === 'complete') {
+      api.reopenTodo(action.id).catch(() => {});
+    } else {
+      api
+        .addTodo({
+          title: action.title,
+          project: action.project,
+          note: action.note,
+          pinned: action.pinned,
+        })
+        .catch(() => {});
+    }
+  }, [undoBar]);
+
   // Linear-style keyboard navigation + Esc cascade + Ctrl+Z undo
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -251,7 +365,9 @@ export function PopoverView() {
       if (e.key === 'Escape') {
         e.preventDefault();
         if (editingId) {
-          saveEdit();
+          cancelEdit();
+        } else if (projectSuggestions.length > 0 && target === quickInputRef.current) {
+          setQuickText((prev) => prev.replace(/(?:^|\s)#[^\s#]*$/, ''));
         } else if (selectedIdx >= 0) {
           setSelectedIdx(-1);
         } else if (filter !== '__all__') {
@@ -263,6 +379,11 @@ export function PopoverView() {
       }
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !inField) {
+        if (undoBar) {
+          e.preventDefault();
+          executeUndo();
+          return;
+        }
         const latest = snapRef.current.todayDone[0];
         if (latest) {
           e.preventDefault();
@@ -320,8 +441,7 @@ export function PopoverView() {
 
       if (e.key === ' ' || e.key.toLowerCase() === 'x') {
         e.preventDefault();
-        if (activeFocusKey === `open:${selectedTodo.id}`) setActiveFocusKey(null);
-        api.completeTodo(selectedTodo.id, '手动划掉').catch(() => {});
+        handleCompleteTodo(selectedTodo);
       } else if (e.key === 'Enter') {
         e.preventDefault();
         startEdit(selectedTodo);
@@ -330,14 +450,26 @@ export function PopoverView() {
         api.updateTodo({ id: selectedTodo.id, pinned: !selectedTodo.pinned }).catch(() => {});
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
         e.preventDefault();
-        if (activeFocusKey === `open:${selectedTodo.id}`) setActiveFocusKey(null);
-        api.deleteTodo(selectedTodo.id).catch(() => {});
+        handleDeleteTodo(selectedTodo);
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [editingId, filter, saveEdit, selectedIdx, visibleOpen, quickText, activeFocusKey, startEdit]);
+  }, [
+    editingId,
+    filter,
+    cancelEdit,
+    selectedIdx,
+    visibleOpen,
+    quickText,
+    projectSuggestions.length,
+    undoBar,
+    executeUndo,
+    handleCompleteTodo,
+    handleDeleteTodo,
+    startEdit,
+  ]);
 
   const submitQuickAdd = useCallback(async () => {
     const raw = quickText.trim();
@@ -453,41 +585,86 @@ export function PopoverView() {
         </div>
       </header>
 
-      <form className="quick-add" onSubmit={handleQuickAddForm}>
-        <label htmlFor="quick-add-field" className="sr-only">
-          新建待办
-        </label>
-        <span className="pop-icon-slot quick-add-icon">
-          <IconPlus size={14} />
-        </span>
-        <input
-          id="quick-add-field"
-          ref={quickInputRef}
-          className="quick-add-input"
-          type="text"
-          value={quickText}
-          onChange={(e) => setQuickText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              if (isImeComposing(e)) return;
-              e.preventDefault();
-              submitQuickAdd();
-            }
-          }}
-          placeholder="新建待办… 支持 #项目"
-          autoComplete="off"
-        />
-        {activeScopeProject && <span className="quick-add-scope">#{activeScopeProject}</span>}
-        <button
-          className={`quick-add-submit ${hasQuickInput ? 'is-ready' : ''}`}
-          type="submit"
-          disabled={!hasQuickInput}
-          title="回车添加 (Enter)"
-          aria-label="添加待办"
-        >
-          <IconReturn size={11} />
-        </button>
-      </form>
+      <div className="quick-add-wrap">
+        <form className="quick-add" onSubmit={handleQuickAddForm}>
+          <label htmlFor="quick-add-field" className="sr-only">
+            新建待办
+          </label>
+          <span className="pop-icon-slot quick-add-icon">
+            <IconPlus size={14} />
+          </span>
+          <input
+            id="quick-add-field"
+            ref={quickInputRef}
+            className="quick-add-input"
+            type="text"
+            value={quickText}
+            onChange={(e) => setQuickText(e.target.value)}
+            onKeyDown={(e) => {
+              if (projectSuggestions.length > 0) {
+                if (e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  setSuggestIdx((i) => (i + 1) % projectSuggestions.length);
+                  return;
+                }
+                if (e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  setSuggestIdx((i) => (i - 1 + projectSuggestions.length) % projectSuggestions.length);
+                  return;
+                }
+                if (e.key === 'Tab' || (e.key === 'Enter' && !isImeComposing(e))) {
+                  e.preventDefault();
+                  const chosen = projectSuggestions[suggestIdx] ?? projectSuggestions[0];
+                  if (chosen) applyProjectSuggestion(chosen.name);
+                  return;
+                }
+              }
+              if (e.key === 'Enter') {
+                if (isImeComposing(e)) return;
+                e.preventDefault();
+                submitQuickAdd();
+              }
+            }}
+            placeholder="新建待办… 输入 # 自动匹配项目"
+            autoComplete="off"
+          />
+          {activeScopeProject && <span className="quick-add-scope">#{activeScopeProject}</span>}
+          <button
+            className={`quick-add-submit ${hasQuickInput ? 'is-ready' : ''}`}
+            type="submit"
+            disabled={!hasQuickInput}
+            title="回车添加 (Enter)"
+            aria-label="添加待办"
+          >
+            <IconReturn size={11} />
+          </button>
+        </form>
+
+        {projectSuggestions.length > 0 && (
+          <div className="quick-suggest" role="listbox" aria-label="匹配已有项目">
+            <div className="quick-suggest-head">选择已有项目（Tab / Enter）</div>
+            {projectSuggestions.map((p, i) => (
+              <button
+                key={p.name}
+                type="button"
+                role="option"
+                aria-selected={i === suggestIdx}
+                className={`quick-suggest-item ${i === suggestIdx ? 'active' : ''}`}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  applyProjectSuggestion(p.name);
+                }}
+              >
+                <span>
+                  <span className="hash">#</span>
+                  {p.name}
+                </span>
+                {p.openCount > 0 && <span className="cnt">{p.openCount}</span>}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
 
       {filterTabs.length > 0 && (
         <div className="filter-bar" role="tablist" aria-label="项目筛选">
@@ -509,7 +686,38 @@ export function PopoverView() {
 
       <div className="pop-scroll linear-scroll" ref={scrollRef}>
         {visibleOpen.length === 0 ? (
-          <div className="empty-state">暂无待办，按 / 或直接在上方输入</div>
+          filter !== '__all__' ? (
+            <div className="empty-hero">
+              <div className="empty-hero-title">当前分类下暂无未完成待办</div>
+              <button
+                className="btn btn-sm"
+                type="button"
+                style={{ marginTop: 4 }}
+                onClick={() => setFilter('__all__')}
+              >
+                查看全部待办
+              </button>
+            </div>
+          ) : snap.todayDone.length > 0 ? (
+            <div className="empty-hero">
+              <span className="empty-hero-icon">
+                <IconCheck size={14} />
+              </span>
+              <div className="empty-hero-title">待办已全部清空</div>
+              <div className="empty-hero-sub">
+                今日已完成 {snap.todayDone.length} 项 · 快捷键 {settings?.hotkey || 'Alt+Shift+T'} 随时呼出
+              </div>
+            </div>
+          ) : (
+            <div className="empty-hero">
+              <div className="empty-hero-title">随时记录下一件事</div>
+              <div className="empty-hero-sub">
+                上方输入后按回车即建，支持 #项目名 归类
+                <br />
+                也可以直接在 AI 对话中口头记待办或甩聊天截图
+              </div>
+            </div>
+          )
         ) : (
           <div>
             {visibleOpen.map((t, idx) => {
@@ -532,10 +740,7 @@ export function PopoverView() {
                         className="cb-input"
                         type="checkbox"
                         checked={false}
-                        onChange={() => {
-                          if (isFocused) setActiveFocusKey(null);
-                          api.completeTodo(t.id, '手动划掉').catch(() => {});
-                        }}
+                        onChange={() => handleCompleteTodo(t)}
                       />
                     </label>
                     <div className="todo-main" onClick={() => startEdit(t)}>
@@ -574,11 +779,7 @@ export function PopoverView() {
                           type="button"
                           title="删除"
                           aria-label="删除"
-                          onClick={() => {
-                            if (isFocused) setActiveFocusKey(null);
-                            if (isEditing) setEditingId(null);
-                            api.deleteTodo(t.id).catch(() => {});
-                          }}
+                          onClick={() => handleDeleteTodo(t)}
                         >
                           <IconTrash size={13} />
                         </button>
@@ -618,6 +819,22 @@ export function PopoverView() {
                           placeholder="补充备注…"
                           aria-label="编辑备注"
                         />
+                        {knownProjects.length > 0 && (
+                          <div className="inline-proj-chips">
+                            {knownProjects.slice(0, 5).map((p) => (
+                              <button
+                                key={p.name}
+                                type="button"
+                                className={`proj-pick-chip ${editProject === p.name ? 'active' : ''}`}
+                                onClick={() =>
+                                  setEditProject((cur) => (cur === p.name ? '' : p.name))
+                                }
+                              >
+                                #{p.name}
+                              </button>
+                            ))}
+                          </div>
+                        )}
                         <div className="inline-foot">
                           <label className="inline-proj-wrap">
                             <span>#</span>
@@ -635,13 +852,22 @@ export function PopoverView() {
                               aria-label="项目标签"
                             />
                           </label>
-                          <button
-                            className="btn btn-brand btn-sm"
-                            type="button"
-                            onClick={saveEdit}
-                          >
-                            保存
-                          </button>
+                          <div className="inline-foot-actions">
+                            <button
+                              className="btn btn-ghost btn-sm"
+                              type="button"
+                              onClick={cancelEdit}
+                            >
+                              取消
+                            </button>
+                            <button
+                              className="btn btn-brand btn-sm"
+                              type="button"
+                              onClick={saveEdit}
+                            >
+                              保存
+                            </button>
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -704,6 +930,23 @@ export function PopoverView() {
         )}
       </div>
 
+      {undoBar && (
+        <div className="pop-undo-bar" role="status" aria-live="polite">
+          <span className="pop-undo-text">
+            {undoBar.kind === 'delete' ? '已删除 ' : '已完成 '}
+            <strong>{undoBar.title}</strong>
+          </span>
+          <button
+            className="btn btn-sm"
+            type="button"
+            onClick={executeUndo}
+          >
+            <IconUndo size={11} />
+            撤销
+          </button>
+        </div>
+      )}
+
       <footer className="pop-footer">
         <div className="history-bar">
           <button
@@ -721,7 +964,10 @@ export function PopoverView() {
               <span className="history-count">{snap.history.length}</span>
             )}
           </button>
-          <span className="mcp-indicator" title="MCP 本地服务同步就绪">
+          <span
+            className="mcp-indicator"
+            title="MCP 本地同步就绪 · 快捷键：↑/↓ 选行 · Space 完成 · Enter 编辑 · P 置顶 · / 新建 · Ctrl+Z 撤销"
+          >
             <span className="status-dot brand" />
           </span>
         </div>

@@ -172,6 +172,14 @@ pub struct BootstrapConfig {
     pub data_dir: PathBuf,
 }
 
+pub const DEFAULT_TASKBAR_STRIP_WIDTH: u32 = 188;
+pub const MIN_TASKBAR_STRIP_WIDTH: u32 = 112;
+pub const MAX_TASKBAR_STRIP_WIDTH: u32 = 420;
+
+pub fn clamp_taskbar_strip_width(width: u32) -> u32 {
+    width.clamp(MIN_TASKBAR_STRIP_WIDTH, MAX_TASKBAR_STRIP_WIDTH)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
@@ -183,6 +191,8 @@ pub struct AppSettings {
     pub muted: bool,
     #[serde(default = "default_true")]
     pub taskbar_strip_enabled: bool,
+    #[serde(default = "default_taskbar_strip_width")]
+    pub taskbar_strip_width: u32,
     #[serde(default = "default_true")]
     pub auto_start: bool,
     #[serde(default = "default_true")]
@@ -203,6 +213,10 @@ fn default_true() -> bool {
     true
 }
 
+fn default_taskbar_strip_width() -> u32 {
+    DEFAULT_TASKBAR_STRIP_WIDTH
+}
+
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
@@ -210,6 +224,7 @@ impl Default for AppSettings {
             theme: default_theme(),
             muted: false,
             taskbar_strip_enabled: true,
+            taskbar_strip_width: DEFAULT_TASKBAR_STRIP_WIDTH,
             auto_start: true,
             auto_check_updates: true,
             onboarding_completed: false,

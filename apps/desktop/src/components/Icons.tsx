@@ -27,11 +27,11 @@ export function BrandMark({ size = 18, className }: IconProps) {
       aria-hidden="true"
     >
       <defs>
-        <linearGradient id={g1} x1="16" y1="14" x2="94" y2="66" gradientUnits="userSpaceOnUse">
+        <linearGradient id={g1} x1="22" y1="14" x2="94" y2="62" gradientUnits="userSpaceOnUse">
           <stop offset="0%" style={{ stopColor: 'var(--mark-p1-start)' }} />
           <stop offset="100%" style={{ stopColor: 'var(--mark-p1-end)' }} />
         </linearGradient>
-        <linearGradient id={g2} x1="14" y1="30" x2="104" y2="88" gradientUnits="userSpaceOnUse">
+        <linearGradient id={g2} x1="18" y1="30" x2="104" y2="86" gradientUnits="userSpaceOnUse">
           <stop offset="0%" style={{ stopColor: 'var(--mark-p2-start)' }} />
           <stop offset="100%" style={{ stopColor: 'var(--mark-p2-end)' }} />
         </linearGradient>
@@ -39,26 +39,26 @@ export function BrandMark({ size = 18, className }: IconProps) {
           <stop offset="0%" style={{ stopColor: 'var(--mark-p3l-start)' }} />
           <stop offset="100%" style={{ stopColor: 'var(--mark-p3l-end)' }} />
         </linearGradient>
-        <linearGradient id={g3r} x1="40" y1="112" x2="114" y2="38" gradientUnits="userSpaceOnUse">
+        <linearGradient id={g3r} x1="40" y1="112" x2="115" y2="38" gradientUnits="userSpaceOnUse">
           <stop offset="0%" style={{ stopColor: 'var(--mark-p3r-start)' }} />
           <stop offset="48%" style={{ stopColor: 'var(--mark-p3r-mid)' }} />
           <stop offset="100%" style={{ stopColor: 'var(--mark-p3r-end)' }} />
         </linearGradient>
       </defs>
       <path
-        d="M27 33L44 50L80 14C83 11 87.8 11 90.8 14L93.4 16.6C96.4 19.6 96.4 24.4 93.4 27.4L50 70.8C46.7 74.1 41.3 74.1 38 70.8L15 47.8C12 44.8 12 40 15 37L17.6 34.4C20.2 31.8 24.4 31.8 27 33Z"
+        d="M35.5 34.5L48 47L78.5 16.5C81.4 13.6 86.1 13.6 89 16.5L91.4 18.9C94.3 21.8 94.3 26.5 91.4 29.4L53.8 67C50.6 70.2 45.4 70.2 42.2 67L24 48.8C21.1 45.9 21.1 41.2 24 38.3L26.4 35.9C29 33.3 33 33.3 35.5 34.5Z"
         fill={`url(#${g1})`}
       />
       <path
-        d="M26 51.5L45.5 71L90 26.5C93 23.5 97.8 23.5 100.8 26.5L103.4 29.1C106.4 32.1 106.4 36.9 103.4 39.9L51.5 91.8C48.2 95.1 42.8 95.1 39.5 91.8L14 66.3C11 63.3 11 58.5 14 55.5L16.6 52.9C19.2 50.3 23.4 50.3 26 51.5Z"
+        d="M30.5 52.5L47.5 69.5L88.5 28.5C91.5 25.5 96.3 25.5 99.3 28.5L101.9 31.1C104.9 34.1 104.9 38.9 101.9 41.9L53.3 90.5C50 93.8 44.6 93.8 41.3 90.5L18.5 67.7C15.5 64.7 15.5 59.9 18.5 56.9L21.1 54.3C23.7 51.7 27.9 51.7 30.5 52.5Z"
         fill={`url(#${g2})`}
       />
       <path
-        d="M13.5 75.5L21.8 67.2C25.1 63.9 30.5 63.9 33.8 67.2L60.2 93.6L47.6 106.2C44.3 109.5 38.9 109.5 35.6 106.2L13.5 84.1C11.1 81.7 11.1 77.9 13.5 75.5Z"
+        d="M14.5 76.5L22.6 68.4C25.9 65.1 31.3 65.1 34.6 68.4L60.8 94.6L48.4 107C45.1 110.3 39.7 110.3 36.4 107L14.5 85.1C12.1 82.7 12.1 78.9 14.5 76.5Z"
         fill={`url(#${g3l})`}
       />
       <path
-        d="M40.5 95L98.5 37C101.8 33.7 107.2 33.7 110.5 37L114.8 41.3C118.1 44.6 118.1 50 114.8 53.3L56.2 111.9C51.9 116.2 44.9 116.2 40.6 111.9L40 111.3C36 107.3 36 99.5 40.5 95Z"
+        d="M41.2 95.8L97.5 39.5C100.8 36.2 106.2 36.2 109.5 39.5L113.8 43.8C117.1 47.1 117.1 52.5 113.8 55.8L56.8 112.8C52.5 117.1 45.5 117.1 41.2 112.8L40.6 112.2C36.6 108.2 36.6 100.4 41.2 95.8Z"
         fill={`url(#${g3r})`}
       />
     </svg>
@@ -296,6 +296,33 @@ export function IconReturn({ size = 12, className }: IconProps) {
     <svg {...baseProps(size, className)}>
       <path d="M12.4 4.2V7.6C12.4 8.7 11.5 9.6 10.4 9.6H3.6" />
       <path d="M6.2 7L3.6 9.6L6.2 12.2" />
+    </svg>
+  );
+}
+
+export function IconArrowRight({ size = 12, className }: IconProps) {
+  return (
+    <svg {...baseProps(size, className)}>
+      <path d="M3.5 8H12.5M9 4.5L12.5 8L9 11.5" />
+    </svg>
+  );
+}
+
+export function IconBook({ size = 13, className }: IconProps) {
+  return (
+    <svg {...baseProps(size, className)}>
+      <path d="M3.2 3.4C3.2 2.9 3.6 2.5 4.1 2.5H12.2V12.2H4.1C3.6 12.2 3.2 12.6 3.2 13.1V3.4Z" />
+      <path d="M3.2 12.8C3.2 13.3 3.6 13.7 4.1 13.7H12.5" />
+      <path d="M6 5.6H9.8M6 8H9" />
+    </svg>
+  );
+}
+
+export function IconTerminal({ size = 13, className }: IconProps) {
+  return (
+    <svg {...baseProps(size, className)}>
+      <rect x="2.2" y="3" width="11.6" height="10" rx="2" />
+      <path d="M5.2 6.5L7.2 8.2L5.2 9.9M8.4 9.9H10.6" />
     </svg>
   );
 }

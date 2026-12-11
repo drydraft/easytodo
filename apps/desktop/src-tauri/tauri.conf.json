@@ -30,7 +30,7 @@
         "label": "taskbar",
         "title": "EasyTodo Taskbar",
         "url": "index.html?window=taskbar",
-        "width": 268,
+        "width": 188,
         "height": 38,
         "resizable": false,
         "decorations": false,

@@ -6,7 +6,9 @@ import { api } from '../api';
 import { applyTheme } from '../main';
 import {
   BrandMark,
+  IconArrowRight,
   IconArrowUp,
+  IconBook,
   IconCheck,
   IconClose,
   IconCopy,
@@ -17,6 +19,7 @@ import {
   IconPlug,
   IconRefresh,
   IconSliders,
+  IconTerminal,
 } from '../components/Icons';
 import type {
   AppSettings,
@@ -28,6 +31,11 @@ import type {
 
 type NavKey = 'clients' | 'general' | 'data';
 type ClientsTab = 'scan' | 'manual';
+type ManualGuideTarget = 't3code' | 'generic' | 'skill';
+
+const VERIFY_PROMPT = '帮我查一下 EasyTodo 里还有哪些未完成待办';
+const MONO_DARK_ICONS = new Set(['cursor', 'openai']);
+const FRAMED_DARK_ICONS = new Set(['t3code']);
 
 function compactPath(full: string | undefined): string {
   if (!full) return '本地 SQLite 目录';
@@ -40,6 +48,7 @@ function compactPath(full: string | undefined): string {
 export function WizardView() {
   const [nav, setNav] = useState<NavKey>('clients');
   const [clientsTab, setClientsTab] = useState<ClientsTab>('scan');
+  const [guideTarget, setGuideTarget] = useState<ManualGuideTarget>('t3code');
   const [clients, setClients] = useState<DetectedClient[]>([]);
   const [checkedMap, setCheckedMap] = useState<Record<string, boolean>>({});
   const [settings, setSettings] = useState<AppSettings>({
@@ -47,6 +56,7 @@ export function WizardView() {
     theme: 'system',
     muted: false,
     taskbarStripEnabled: true,
+    taskbarStripWidth: 188,
     autoStart: true,
     autoCheckUpdates: true,
     onboardingCompleted: true,
@@ -58,16 +68,24 @@ export function WizardView() {
   );
   const [dataInfo, setDataInfo] = useState<DataInfo | null>(null);
   const [manualJson, setManualJson] = useState('');
+  const [skillContent, setSkillContent] = useState('');
   const [recordingHotkey, setRecordingHotkey] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [copiedKey, setCopiedKey] = useState<'cmd' | 'json' | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [restartNotice, setRestartNotice] = useState<string | null>(null);
   const [footerMsg, setFooterMsg] = useState('MCP 本地服务就绪');
+  const [footerIsError, setFooterIsError] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [installingUpdate, setInstallingUpdate] = useState(false);
   const [updateProgress, setUpdateProgress] = useState<UpdateProgress | null>(null);
 
   const selectAllRef = useRef<HTMLInputElement>(null);
+
+  const setStatus = useCallback((msg: string, isErr = false) => {
+    setFooterMsg(msg);
+    setFooterIsError(isErr);
+  }, []);
 
   // Track live system color-scheme preference for tri-state theme clarity
   useEffect(() => {
@@ -79,65 +97,69 @@ export function WizardView() {
     return () => mq.removeEventListener('change', onChange);
   }, []);
 
-  const scan = useCallback(async (preserveSelection = false) => {
-    setFooterMsg('正在扫描本机 AI 工具…');
-    try {
-      const list = await api.scanAiClients();
-      setClients(list);
-      setCheckedMap((prev) => {
-        const next: Record<string, boolean> = {};
-        for (const c of list) {
-          const canBatchSelect = c.installed && c.status !== 'manual' && !c.connected;
-          next[c.id] = canBatchSelect && (!preserveSelection || !(c.id in prev) || prev[c.id]);
-        }
-        return next;
-      });
-      setFooterMsg('MCP 本地服务就绪');
-    } catch (e) {
-      setFooterMsg(`扫描失败：${String(e)}`);
-    }
-  }, []);
+  const scan = useCallback(
+    async (preserveSelection = false) => {
+      setStatus('正在扫描本机 AI 工具…');
+      try {
+        const list = await api.scanAiClients();
+        setClients(list);
+        setCheckedMap((prev) => {
+          const next: Record<string, boolean> = {};
+          for (const c of list) {
+            const canBatchSelect = c.installed && c.status !== 'manual' && !c.connected;
+            next[c.id] = canBatchSelect && (!preserveSelection || !(c.id in prev) || prev[c.id]);
+          }
+          return next;
+        });
+        setStatus('MCP 本地服务就绪');
+      } catch (e) {
+        setStatus(`扫描失败：${String(e)}`, true);
+      }
+    },
+    [setStatus],
+  );
 
   const handleCheckUpdate = useCallback(async () => {
     if (checkingUpdate || installingUpdate) return;
     setCheckingUpdate(true);
-    setFooterMsg('正在检查更新…');
+    setStatus('正在检查更新…');
     try {
       const info = await api.checkForUpdates();
       setUpdateInfo(info);
       if (info.hasUpdate) {
-        setFooterMsg(`发现新版本 v${info.latestVersion}`);
+        setStatus(`发现新版本 v${info.latestVersion}`);
       } else if (info.noReleaseYet) {
-        setFooterMsg('当前已是最新预览版');
+        setStatus('当前已是最新预览版');
       } else {
-        setFooterMsg(`当前已是最新版本 v${info.currentVersion}`);
+        setStatus(`当前已是最新版本 v${info.currentVersion}`);
       }
     } catch (e) {
-      setFooterMsg(`检查更新失败：${String(e)}`);
+      setStatus(`检查更新失败：${String(e)}`, true);
     } finally {
       setCheckingUpdate(false);
     }
-  }, [checkingUpdate, installingUpdate]);
+  }, [checkingUpdate, installingUpdate, setStatus]);
 
   const handleInstallUpdate = useCallback(async () => {
     if (installingUpdate) return;
     setInstallingUpdate(true);
-    setFooterMsg('正在下载安装包…');
+    setStatus('正在下载安装包…');
     try {
       await api.installUpdateNow();
-      setFooterMsg('安装程序已启动，即将自动重启升级');
+      setStatus('安装程序已启动，即将自动重启升级');
     } catch (e) {
       setInstallingUpdate(false);
       setUpdateProgress(null);
-      setFooterMsg(String(e));
+      setStatus(String(e), true);
     }
-  }, [installingUpdate]);
+  }, [installingUpdate, setStatus]);
 
   useEffect(() => {
     scan(false);
     api.getSettings().then(setSettings).catch(() => {});
     api.getDataInfo().then(setDataInfo).catch(() => {});
     api.getManualMcpJson().then(setManualJson).catch(() => {});
+    api.getSkillContent().then(setSkillContent).catch(() => {});
     api
       .getCachedUpdate()
       .then((cached) => {
@@ -148,11 +170,11 @@ export function WizardView() {
     const unlisteners = [
       listen<UpdateInfo>('update-available', (ev) => {
         setUpdateInfo(ev.payload);
-        setFooterMsg(`发现新版本 v${ev.payload.latestVersion}`);
+        setStatus(`发现新版本 v${ev.payload.latestVersion}`);
       }),
       listen<UpdateProgress>('update-progress', (ev) => {
         setUpdateProgress(ev.payload);
-        setFooterMsg(
+        setStatus(
           ev.payload.stage === 'installing'
             ? '校验通过，正在启动安装…'
             : `下载更新中 ${ev.payload.percent}%`,
@@ -166,7 +188,7 @@ export function WizardView() {
     return () => {
       unlisteners.forEach((p) => p.then((u) => u()));
     };
-  }, [scan, handleCheckUpdate]);
+  }, [scan, handleCheckUpdate, setStatus]);
 
   // Keyboard shortcuts: F5 rescan, Esc cancel hotkey recording, Hotkey capture
   useEffect(() => {
@@ -192,9 +214,9 @@ export function WizardView() {
           .updateSettings(next)
           .then((saved) => {
             setSettings(saved);
-            setFooterMsg(`快捷键已更新为 ${saved.hotkey}`);
+            setStatus(`快捷键已更新为 ${saved.hotkey}`);
           })
-          .catch((err) => setFooterMsg(String(err)));
+          .catch((err) => setStatus(String(err), true));
         return;
       }
 
@@ -205,12 +227,16 @@ export function WizardView() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [recordingHotkey, settings, scan, nav]);
+  }, [recordingHotkey, settings, scan, nav, setStatus]);
 
   const installedClients = useMemo(() => clients.filter((c) => c.installed), [clients]);
   const missingClients = useMemo(() => clients.filter((c) => !c.installed), [clients]);
   const autoClients = useMemo(
     () => installedClients.filter((c) => c.status !== 'manual'),
+    [installedClients],
+  );
+  const manualInstalledClients = useMemo(
+    () => installedClients.filter((c) => c.status === 'manual'),
     [installedClients],
   );
   const connectedClients = useMemo(
@@ -230,6 +256,10 @@ export function WizardView() {
     () => pendingAutoClients.filter((c) => checkedMap[c.id]),
     [pendingAutoClients, checkedMap],
   );
+  const hasConnectedT3Harness = useMemo(
+    () => connectedClients.some((c) => ['claude', 'codex', 'antigravity'].includes(c.id)),
+    [connectedClients],
+  );
 
   // Sync native indeterminate state on Select-All checkbox
   useEffect(() => {
@@ -247,9 +277,9 @@ export function WizardView() {
     try {
       const saved = await api.updateSettings(next);
       setSettings(saved);
-      if (msg) setFooterMsg(msg);
+      if (msg) setStatus(msg);
     } catch (e) {
-      setFooterMsg(String(e));
+      setStatus(String(e), true);
     }
   };
 
@@ -269,10 +299,14 @@ export function WizardView() {
       const okCount = results.filter((r) => r.ok).length;
       const failCount = results.length - okCount;
       await scan(true);
-      setFooterMsg(
+      if (okCount > 0) {
+        setRestartNotice(`已写入 ${okCount} 个工具配置并自动备份，重启对应客户端或新开会话后生效`);
+      }
+      setStatus(
         failCount > 0
           ? `已接入 ${okCount} 项，${failCount} 项失败`
-          : `已完成 ${okCount} 项接入并自动备份原配置`,
+          : `已完成 ${okCount} 项接入并备份原配置`,
+        failCount > 0,
       );
     } finally {
       setBusy(false);
@@ -284,9 +318,10 @@ export function WizardView() {
     try {
       const res = await api.registerAiClient(id);
       await scan(true);
-      setFooterMsg(res.message);
+      setRestartNotice(`${res.message}（已备份原配置），重启该客户端或新开会话后生效`);
+      setStatus(res.message);
     } catch (e) {
-      setFooterMsg(String(e));
+      setStatus(String(e), true);
     } finally {
       setBusy(false);
     }
@@ -297,23 +332,29 @@ export function WizardView() {
     try {
       const res = await api.unregisterAiClient(id);
       await scan(true);
-      setFooterMsg(res.message);
+      setStatus(res.message);
     } catch (e) {
-      setFooterMsg(String(e));
+      setStatus(String(e), true);
     } finally {
       setBusy(false);
     }
   };
 
-  const copyText = async (text: string, key: 'cmd' | 'json', okMsg: string) => {
+  const copyText = async (text: string, key: string, okMsg: string) => {
+    if (!text) return;
     try {
       await navigator.clipboard.writeText(text);
       setCopiedKey(key);
-      setFooterMsg(okMsg);
+      setStatus(okMsg);
       window.setTimeout(() => setCopiedKey((cur) => (cur === key ? null : cur)), 1800);
     } catch {
-      setFooterMsg('复制失败，请手动选中复制');
+      setStatus('复制失败，请手动选中复制', true);
     }
+  };
+
+  const openGuide = (target: ManualGuideTarget) => {
+    setGuideTarget(target);
+    setClientsTab('manual');
   };
 
   const handleExportSkill = async () => {
@@ -324,9 +365,9 @@ export function WizardView() {
     if (!dest) return;
     try {
       await api.exportSkill(dest);
-      setFooterMsg('已导出配套 SKILL.md');
+      setStatus('已导出配套 SKILL.md');
     } catch (e) {
-      setFooterMsg(String(e));
+      setStatus(String(e), true);
     }
   };
 
@@ -344,9 +385,9 @@ export function WizardView() {
     if (!dest) return;
     try {
       await api.exportTodos(format, dest);
-      setFooterMsg(`已导出 ${format === 'json' ? 'JSON' : 'Markdown'}`);
+      setStatus(`已导出 EasyTodo-${today}.${ext}`);
     } catch (e) {
-      setFooterMsg(String(e));
+      setStatus(String(e), true);
     }
   };
 
@@ -356,112 +397,126 @@ export function WizardView() {
     try {
       const info = await api.migrateDataDirectory(selected);
       setDataInfo(info);
-      setFooterMsg('数据目录迁移完成');
+      setStatus('数据目录迁移完成');
     } catch (e) {
-      setFooterMsg(`迁移失败：${String(e)}`);
+      setStatus(`迁移失败：${String(e)}`, true);
     }
   };
 
   const pageTitle =
     nav === 'clients' ? 'AI 工具接入' : nav === 'general' ? '偏好设置' : '数据与备份';
 
-  const MONO_DARK_ICONS = new Set(['cursor', 'openai']);
-  const FRAMED_DARK_ICONS = new Set(['t3code']);
-
-  const renderClientRow = (c: DetectedClient) => (
-    <div
-      key={c.id}
-      className={`client-row ${c.installed ? '' : 'not-installed'}`}
-      title={c.tooltip}
-    >
-      {c.installed && c.connected ? (
-        <span className="client-done-mark" title="已接入">
-          <IconCheck size={13} />
-        </span>
-      ) : (
-        <label className="cb-slot" aria-label={`选择 ${c.name}`}>
-          <input
-            className="cb-input"
-            type="checkbox"
-            checked={Boolean(checkedMap[c.id])}
-            disabled={!c.installed || c.status === 'manual'}
-            onChange={(e) => setCheckedMap((m) => ({ ...m, [c.id]: e.target.checked }))}
-          />
-        </label>
-      )}
-
-      <div className="client-info">
-        <img
-          className="client-logo"
-          data-mono-dark={MONO_DARK_ICONS.has(c.iconKey) ? 'true' : undefined}
-          data-framed-dark={FRAMED_DARK_ICONS.has(c.iconKey) ? 'true' : undefined}
-          src={`/assets/third-party/${c.iconKey}.svg`}
-          alt=""
-        />
-        <span className="client-name">{c.name}</span>
-      </div>
-
-      <div>
+  const renderClientRow = (c: DetectedClient) => {
+    const isManual = c.installed && c.status === 'manual';
+    return (
+      <div
+        key={c.id}
+        className={`client-row ${c.installed ? '' : 'not-installed'}`}
+        title={c.tooltip}
+      >
         {!c.installed ? (
-          <span className="status-cell muted">未检测到</span>
-        ) : c.status === 'manual' ? (
-          <span className="status-cell muted">手动配置</span>
-        ) : c.status === 'connected' ? (
-          <span className="status-cell ok">
+          <span className="client-slot-dash" aria-hidden="true">
+            ·
+          </span>
+        ) : isManual ? (
+          <span className="client-slot-guide" title="客户端内添加">
+            <IconBook size={13} />
+          </span>
+        ) : c.connected ? (
+          <span className="client-done-mark" title="已接入">
             <IconCheck size={13} />
-            已接入
-          </span>
-        ) : c.status === 'update_needed' ? (
-          <span className="status-cell warn">
-            <span className="status-dot warn" />
-            {c.statusDetail || '待更新'}
-          </span>
-        ) : c.status === 'error' ? (
-          <span className="status-cell err" title={c.statusDetail || ''}>
-            <span className="status-dot err" />
-            配置异常
           </span>
         ) : (
-          <span className="status-cell idle">
-            <span className="status-dot" />
-            未接入
-          </span>
+          <label className="cb-slot" aria-label={`选择 ${c.name}`}>
+            <input
+              className="cb-input"
+              type="checkbox"
+              checked={Boolean(checkedMap[c.id])}
+              onChange={(e) => setCheckedMap((m) => ({ ...m, [c.id]: e.target.checked }))}
+            />
+          </label>
         )}
-      </div>
 
-      <div className="client-row-action">
-        {!c.installed ? (
-          <span className="status-cell muted">—</span>
-        ) : c.status === 'manual' ? (
-          <button
-            className="btn btn-ghost btn-sm"
-            type="button"
-            onClick={() => setClientsTab('manual')}
-          >
-            步骤
-          </button>
-        ) : c.status === 'connected' ? (
-          <button
-            className="btn btn-ghost btn-sm danger"
-            type="button"
-            disabled={busy}
-            onClick={() => handleSingleUnregister(c.id)}
-          >
-            取消
-          </button>
-        ) : (
-          <button
-            className="btn btn-sm"
-            type="button"
-            disabled={busy}
-            onClick={() => handleSingleRegister(c.id)}
-          >
-            {c.status === 'update_needed' ? '更新' : '接入'}
-          </button>
-        )}
+        <div className="client-info">
+          <img
+            className="client-logo"
+            data-mono-dark={MONO_DARK_ICONS.has(c.iconKey) ? 'true' : undefined}
+            data-framed-dark={FRAMED_DARK_ICONS.has(c.iconKey) ? 'true' : undefined}
+            src={`/assets/third-party/${c.iconKey}.svg`}
+            alt=""
+          />
+          <span className="client-name">{c.name}</span>
+        </div>
+
+        <div>
+          {!c.installed ? (
+            <span className="status-cell muted">未检测到</span>
+          ) : isManual ? (
+            <span className="status-cell idle">客户端内添加</span>
+          ) : c.status === 'connected' ? (
+            <span className="status-cell ok">
+              <IconCheck size={13} />
+              已接入
+            </span>
+          ) : c.status === 'update_needed' ? (
+            <span className="status-cell warn">
+              <span className="status-dot warn" />
+              {c.statusDetail || '待更新'}
+            </span>
+          ) : c.status === 'error' ? (
+            <span className="status-cell err" title={c.statusDetail || ''}>
+              <span className="status-dot err" />
+              配置异常
+            </span>
+          ) : (
+            <span className="status-cell idle">
+              <span className="status-dot" />
+              未接入
+            </span>
+          )}
+        </div>
+
+        <div className="client-row-action">
+          {!c.installed ? (
+            <button
+              className="btn btn-ghost btn-sm"
+              type="button"
+              onClick={() => openGuide('generic')}
+            >
+              手动配
+            </button>
+          ) : isManual ? (
+            <button
+              className="btn btn-sm"
+              type="button"
+              onClick={() => openGuide('t3code')}
+            >
+              去配置
+              <IconArrowRight size={11} />
+            </button>
+          ) : c.status === 'connected' ? (
+            <button
+              className="btn btn-ghost btn-sm danger"
+              type="button"
+              disabled={busy}
+              onClick={() => handleSingleUnregister(c.id)}
+            >
+              取消
+            </button>
+          ) : (
+            <button
+              className="btn btn-sm"
+              type="button"
+              disabled={busy}
+              onClick={() => handleSingleRegister(c.id)}
+            >
+              {c.status === 'update_needed' ? '更新' : '接入'}
+            </button>
+          )}
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   return (
     <div className="prefs-shell" role="dialog" aria-label="EasyTodo 设置中心">
@@ -581,7 +636,7 @@ export function WizardView() {
                   aria-selected={clientsTab === 'scan'}
                   onClick={() => setClientsTab('scan')}
                 >
-                  自动检测
+                  自动接入
                 </button>
                 <button
                   className={`seg-btn ${clientsTab === 'manual' ? 'active' : ''}`}
@@ -590,7 +645,7 @@ export function WizardView() {
                   aria-selected={clientsTab === 'manual'}
                   onClick={() => setClientsTab('manual')}
                 >
-                  手动配置
+                  手动引导
                 </button>
               </div>
             )}
@@ -628,12 +683,17 @@ export function WizardView() {
                   />
                   {connectedClients.length > 0 ? (
                     <span>
-                      已接入 <strong>{connectedClients.length}</strong> / {autoClients.length} 个可自动配置工具
+                      已接入 <strong>{connectedClients.length}</strong> / {autoClients.length} 个可一键接入工具
+                    </span>
+                  ) : autoClients.length > 0 ? (
+                    <span>
+                      可一键接入 <strong>{autoClients.length}</strong> 个工具
+                      {manualInstalledClients.length > 0
+                        ? `，另有 ${manualInstalledClients.length} 个支持引导配置`
+                        : ''}
                     </span>
                   ) : (
-                    <span>
-                      检测到 <strong>{installedClients.length}</strong> 个本机工具，勾选即可一键接入
-                    </span>
+                    <span>未检测到可自动配置的工具，可使用「手动引导」</span>
                   )}
                 </div>
                 <div className="clients-actions">
@@ -660,9 +720,28 @@ export function WizardView() {
                 </div>
               </div>
 
+              {restartNotice && (
+                <div className="post-connect-banner">
+                  <span className="post-connect-msg">
+                    <IconCheck size={13} />
+                    <span>{restartNotice}</span>
+                  </span>
+                  <button
+                    className="icon-btn"
+                    type="button"
+                    style={{ inlineSize: 20, blockSize: 20 }}
+                    aria-label="关闭提示"
+                    onClick={() => setRestartNotice(null)}
+                  >
+                    <IconClose size={11} />
+                  </button>
+                </div>
+              )}
+
               <div className="client-table-head">
-                <label className="cb-slot" aria-label="全选可接入工具">
+                <label className="cb-slot" aria-label="全选待接入工具">
                   <input
+                    key={selectableIds.length > 0 ? 'has-selectable' : 'empty'}
                     ref={selectAllRef}
                     className="cb-input"
                     type="checkbox"
@@ -679,7 +758,7 @@ export function WizardView() {
               </div>
 
               {installedClients.length === 0 ? (
-                <div className="empty-state">未检测到本机 AI 客户端，可切换至「手动配置」</div>
+                <div className="empty-state">未检测到本机 AI 客户端，可切换至「手动引导」</div>
               ) : (
                 installedClients.map(renderClientRow)
               )}
@@ -696,65 +775,241 @@ export function WizardView() {
           )}
 
           {nav === 'clients' && clientsTab === 'manual' && (
-            <>
-              <section className="manual-section">
-                <div className="manual-head">
-                  <div className="setting-text">
-                    <div className="setting-label">T3 Code（stdio MCP）</div>
-                    <div className="setting-desc">
-                      Settings → Tools 添加 MCP Server，名称填 easytodo，Args 留空
-                    </div>
-                  </div>
-                  <button
-                    className="btn"
-                    type="button"
-                    disabled={!dataInfo}
-                    onClick={() =>
-                      dataInfo && copyText(dataInfo.mcpExePath, 'cmd', '已复制 MCP 命令路径')
-                    }
-                  >
-                    {copiedKey === 'cmd' ? <IconCheck size={12} /> : <IconCopy size={12} />}
-                    {copiedKey === 'cmd' ? '已复制' : '复制路径'}
-                  </button>
-                </div>
-                {dataInfo && <pre className="code-box">{dataInfo.mcpExePath}</pre>}
-              </section>
+            <div className="guide-wrap">
+              <div className="guide-switcher" role="tablist" aria-label="选择手动接入方式">
+                <button
+                  className={`guide-pill ${guideTarget === 't3code' ? 'active' : ''}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={guideTarget === 't3code'}
+                  onClick={() => setGuideTarget('t3code')}
+                >
+                  <img
+                    src="/assets/third-party/t3code.svg"
+                    alt=""
+                    data-framed-dark="true"
+                  />
+                  <span>T3 Code</span>
+                </button>
+                <button
+                  className={`guide-pill ${guideTarget === 'generic' ? 'active' : ''}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={guideTarget === 'generic'}
+                  onClick={() => setGuideTarget('generic')}
+                >
+                  <IconTerminal size={13} />
+                  <span>通用 MCP（JSON）</span>
+                </button>
+                <button
+                  className={`guide-pill ${guideTarget === 'skill' ? 'active' : ''}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={guideTarget === 'skill'}
+                  onClick={() => setGuideTarget('skill')}
+                >
+                  <IconBook size={13} />
+                  <span>配套 Skill</span>
+                </button>
+              </div>
 
-              <section className="manual-section">
-                <div className="manual-head">
-                  <div className="setting-text">
-                    <div className="setting-label">标准 MCP JSON 配置</div>
-                    <div className="setting-desc">
-                      适用于 Cherry Studio 及其他标准 stdio MCP 客户端
+              {guideTarget === 't3code' && (
+                <>
+                  {hasConnectedT3Harness && (
+                    <div className="guide-shortcut-tip">
+                      快捷方式：你已自动接入 Codex / Claude Code，可在 T3 Code 的{' '}
+                      <strong>Settings → Tools → Found in your agents</strong> 中直接点{' '}
+                      <strong>Add</strong> 一键导入，无需手动填表。
                     </div>
-                  </div>
-                  <button
-                    className="btn"
-                    type="button"
-                    onClick={() => copyText(manualJson, 'json', '已复制标准 MCP JSON')}
-                  >
-                    {copiedKey === 'json' ? <IconCheck size={12} /> : <IconCopy size={12} />}
-                    {copiedKey === 'json' ? '已复制' : '复制 JSON'}
-                  </button>
-                </div>
-                <pre className="code-box">{manualJson}</pre>
-              </section>
+                  )}
 
-              <section className="manual-section">
-                <div className="manual-head">
-                  <div className="setting-text">
-                    <div className="setting-label">配套 Skill 模板</div>
-                    <div className="setting-desc">
-                      引导 AI 自动提炼截图待办并在完成后附原因划掉
+                  <div className="guide-steps">
+                    <div className="guide-step">
+                      <span className="step-num">1</span>
+                      <div className="step-body">
+                        <div className="step-title">打开 T3 Code 工具配置入口</div>
+                        <div className="step-path">
+                          <span className="step-kbd">Settings</span>
+                          <span>→</span>
+                          <span className="step-kbd">Tools</span>
+                          <span>→</span>
+                          <span className="step-kbd">Add MCP Server</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="guide-step">
+                      <span className="step-num">2</span>
+                      <div className="step-body">
+                        <div className="step-title">按下方对照表逐项复制填入并保存</div>
+                        <div className="kv-card">
+                          <div className="kv-row">
+                            <span className="kv-key">Name</span>
+                            <span className="kv-val">easytodo</span>
+                            <button
+                              className="btn btn-sm"
+                              type="button"
+                              onClick={() => copyText('easytodo', 'name', '已复制名称 easytodo')}
+                            >
+                              {copiedKey === 'name' ? <IconCheck size={11} /> : <IconCopy size={11} />}
+                              {copiedKey === 'name' ? '已复制' : '复制'}
+                            </button>
+                          </div>
+                          <div className="kv-row">
+                            <span className="kv-key">Transport</span>
+                            <span className="kv-tag">stdio</span>
+                            <span className="step-desc">下拉选择</span>
+                          </div>
+                          <div className="kv-row">
+                            <span className="kv-key">Command</span>
+                            <span className="kv-val" title={dataInfo?.mcpExePath || ''}>
+                              {dataInfo?.mcpExePath || '读取中…'}
+                            </span>
+                            <button
+                              className="btn btn-brand btn-sm"
+                              type="button"
+                              disabled={!dataInfo}
+                              onClick={() =>
+                                dataInfo &&
+                                copyText(dataInfo.mcpExePath, 'cmd', '已复制 MCP 命令路径')
+                              }
+                            >
+                              {copiedKey === 'cmd' ? <IconCheck size={11} /> : <IconCopy size={11} />}
+                              {copiedKey === 'cmd' ? '已复制' : '复制路径'}
+                            </button>
+                          </div>
+                          <div className="kv-row">
+                            <span className="kv-key">Args</span>
+                            <span className="kv-val muted">保持留空即可</span>
+                            <span />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="guide-step">
+                      <span className="step-num">3</span>
+                      <div className="step-body">
+                        <div className="step-title">新开 T3 Code 会话并发送测试句验证</div>
+                        <div className="prompt-bar">
+                          <span className="prompt-text">“{VERIFY_PROMPT}”</span>
+                          <button
+                            className="btn btn-sm"
+                            type="button"
+                            onClick={() => copyText(VERIFY_PROMPT, 'verify', '已复制验证话术')}
+                          >
+                            {copiedKey === 'verify' ? <IconCheck size={11} /> : <IconCopy size={11} />}
+                            {copiedKey === 'verify' ? '已复制' : '复制话术'}
+                          </button>
+                        </div>
+                      </div>
                     </div>
                   </div>
-                  <button className="btn" type="button" onClick={handleExportSkill}>
-                    <IconDownload size={12} />
-                    导出 SKILL.md
-                  </button>
+                </>
+              )}
+
+              {guideTarget === 'generic' && (
+                <div className="guide-steps">
+                  <div className="guide-step">
+                    <span className="step-num">1</span>
+                    <div className="step-body">
+                      <div className="step-title">打开目标 AI 客户端的 MCP 配置</div>
+                      <div className="step-desc">
+                        适用于 Cherry Studio、Cline、Roo Code、自定义路径 Cursor / Windsurf 等任意支持标准 stdio MCP 的工具。
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="guide-step">
+                    <span className="step-num">2</span>
+                    <div className="step-body">
+                      <div className="step-title">复制下方标准 JSON 配置并合并保存</div>
+                      <div className="code-card">
+                        <div className="code-card-head">
+                          <span>mcpServers.easytodo（stdio）</span>
+                          <button
+                            className="btn btn-brand btn-sm"
+                            type="button"
+                            onClick={() => copyText(manualJson, 'json', '已复制标准 MCP JSON')}
+                          >
+                            {copiedKey === 'json' ? <IconCheck size={11} /> : <IconCopy size={11} />}
+                            {copiedKey === 'json' ? '已复制' : '复制 JSON'}
+                          </button>
+                        </div>
+                        <pre>{manualJson}</pre>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="guide-step">
+                    <span className="step-num">3</span>
+                    <div className="step-body">
+                      <div className="step-title">重启客户端或新开对话测试连接</div>
+                      <div className="prompt-bar">
+                        <span className="prompt-text">“{VERIFY_PROMPT}”</span>
+                        <button
+                          className="btn btn-sm"
+                          type="button"
+                          onClick={() => copyText(VERIFY_PROMPT, 'verify2', '已复制验证话术')}
+                        >
+                          {copiedKey === 'verify2' ? <IconCheck size={11} /> : <IconCopy size={11} />}
+                          {copiedKey === 'verify2' ? '已复制' : '复制话术'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
                 </div>
-              </section>
-            </>
+              )}
+
+              {guideTarget === 'skill' && (
+                <div className="skill-card">
+                  <div>
+                    <div className="setting-label">EasyTodo 配套行为规范（可选增强）</div>
+                    <div className="step-desc" style={{ marginTop: 4 }}>
+                      仅配置 MCP 即可正常读写待办；额外安装 Skill 后，AI 会严格遵守以下协作习惯：
+                    </div>
+                  </div>
+                  <div className="skill-bullets">
+                    <div className="skill-bullet">
+                      <IconCheck size={13} className="skill-bullet-ico" />
+                      <span>甩入飞书/微信聊天截图时，自动提炼精简待办并防重复建单</span>
+                    </div>
+                    <div className="skill-bullet">
+                      <IconCheck size={13} className="skill-bullet-ico" />
+                      <span>在项目内做完实际改动后，自动划掉对应待办并写入一句话原因</span>
+                    </div>
+                    <div className="skill-bullet">
+                      <IconCheck size={13} className="skill-bullet-ico" />
+                      <span>纯闲聊或问答时不盲目调用工具，避免消耗额外上下文 Token</span>
+                    </div>
+                  </div>
+                  <div className="skill-actions">
+                    <button
+                      className="btn btn-brand"
+                      type="button"
+                      onClick={handleExportSkill}
+                    >
+                      <IconDownload size={13} />
+                      导出 SKILL.md
+                    </button>
+                    <button
+                      className="btn"
+                      type="button"
+                      disabled={!skillContent}
+                      onClick={() =>
+                        copyText(skillContent, 'skill', '已复制 Skill 原文，可直接粘贴为自定义指令')
+                      }
+                    >
+                      {copiedKey === 'skill' ? <IconCheck size={12} /> : <IconCopy size={12} />}
+                      {copiedKey === 'skill' ? '已复制原文' : '复制指令原文'}
+                    </button>
+                  </div>
+                  <div className="step-desc">
+                    注：通过「自动接入」配置的 Claude Code、Codex CLI、Antigravity、Cursor、Windsurf 已自动写入并同步此 Skill，无需手动导出。
+                  </div>
+                </div>
+              )}
+            </div>
           )}
 
           {nav === 'general' && (
@@ -763,15 +1018,28 @@ export function WizardView() {
               <div className="setting-row">
                 <div className="setting-text">
                   <div className="setting-label">全局呼出快捷键</div>
-                  <div className="setting-desc">任意窗口快速呼出并聚焦输入</div>
+                  <div className="setting-desc">
+                    {recordingHotkey ? '按下新组合键，按 Esc 取消录制' : '任意窗口快速呼出并聚焦输入'}
+                  </div>
                 </div>
-                <button
-                  className={`hotkey-btn ${recordingHotkey ? 'recording' : ''}`}
-                  type="button"
-                  onClick={() => setRecordingHotkey((v) => !v)}
-                >
-                  {recordingHotkey ? '请按组合键…' : settings.hotkey}
-                </button>
+                <div className="setting-actions">
+                  {settings.hotkey !== 'Alt+Shift+T' && !recordingHotkey && (
+                    <button
+                      className="btn btn-ghost btn-sm"
+                      type="button"
+                      onClick={() => patchSettings({ hotkey: 'Alt+Shift+T' }, '已恢复默认快捷键 Alt+Shift+T')}
+                    >
+                      重置
+                    </button>
+                  )}
+                  <button
+                    className={`hotkey-btn ${recordingHotkey ? 'recording' : ''}`}
+                    type="button"
+                    onClick={() => setRecordingHotkey((v) => !v)}
+                  >
+                    {recordingHotkey ? '等待按键…' : settings.hotkey}
+                  </button>
+                </div>
               </div>
 
               <div className="setting-row">
@@ -939,7 +1207,7 @@ export function WizardView() {
 
         <footer className="prefs-footer">
           <span className="prefs-footer-status">
-            <span className="status-dot brand" />
+            <span className={`status-dot ${footerIsError ? 'err' : 'brand'}`} />
             <span>{footerMsg}</span>
           </span>
         </footer>

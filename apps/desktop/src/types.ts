@@ -38,6 +38,7 @@ export interface AppSettings {
   theme: 'system' | 'light' | 'dark' | string;
   muted: boolean;
   taskbarStripEnabled: boolean;
+  taskbarStripWidth: number;
   autoStart: boolean;
   autoCheckUpdates: boolean;
   onboardingCompleted: boolean;

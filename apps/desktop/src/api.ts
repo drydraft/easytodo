@@ -42,6 +42,10 @@ export const api = {
       targetId,
       isDone,
     }),
+  previewTaskbarStripWidth: (width: number) =>
+    invoke<number>('preview_taskbar_strip_width', { width }),
+  commitTaskbarStripWidth: (width: number) =>
+    invoke<number>('commit_taskbar_strip_width', { width }),
   focusTodoFromToast: (targetId: string, isDone: boolean) =>
     invoke<void>('focus_todo_from_toast', { targetId, isDone }),
   syncActiveFocusKey: (key: string | null) =>
@@ -67,6 +71,7 @@ export const api = {
     invoke<string>('export_todos', { format, destPath }),
   exportSkill: (destPath: string) =>
     invoke<string>('export_skill', { destPath }),
+  getSkillContent: () => invoke<string>('get_skill_content'),
 
   scanAiClients: () => invoke<DetectedClient[]>('scan_ai_clients'),
   registerAiClient: (clientId: string) =>

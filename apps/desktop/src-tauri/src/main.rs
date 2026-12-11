@@ -13,6 +13,7 @@ use easytodo_core::updater::{
     check_for_updates as core_check_for_updates, download_update_installer,
     launch_update_installer, UpdateInfo, UpdateProgress,
 };
+use easytodo_core::model::{clamp_taskbar_strip_width, DEFAULT_TASKBAR_STRIP_WIDTH};
 use easytodo_core::{
     ActorKind, AppSettings, ClientOperationResult, DetectedClient, IpcEvent, NewTodoInput, Todo,
     TodoSnapshot, TodoStore, UpdateTodoInput, EMBEDDED_SKILL_MD,
@@ -45,7 +46,7 @@ struct AppState {
     store: Mutex<TodoStore>,
     settings: Mutex<AppSettings>,
     active_focus_key: Mutex<Option<String>>,
-    last_popover_blur: Mutex<Option<Instant>>,
+    last_popover_blur: Mutex<Option<(Instant, Option<String>)>>,
     pending_toast: Mutex<Option<IpcEvent>>,
     latest_update: Mutex<Option<UpdateInfo>>,
     updating: AtomicBool,
@@ -152,14 +153,24 @@ fn toggle_popover_internal(app: &AppHandle) {
         hide_popover_internal(app);
         return;
     }
-    // Debounce tray click immediately after blur-hide (within 220ms)
+    // Debounce tray click immediately after blur-hide (within 350ms)
     let state = app.state::<AppState>();
-    if let Ok(blur_guard) = state.last_popover_blur.lock() {
-        if let Some(ts) = *blur_guard {
-            if ts.elapsed() < Duration::from_millis(220) {
-                return;
+    let recently_blurred = if let Ok(mut blur_guard) = state.last_popover_blur.lock() {
+        if let Some((ts, _)) = blur_guard.as_ref() {
+            if ts.elapsed() < Duration::from_millis(350) {
+                *blur_guard = None;
+                true
+            } else {
+                false
             }
+        } else {
+            false
         }
+    } else {
+        false
+    };
+    if recently_blurred {
+        return;
     }
     show_popover(app, true);
 }
@@ -218,6 +229,13 @@ fn build_app_menu(
         settings.taskbar_strip_enabled,
         None::<&str>,
     )?;
+    let mi_reset_width = MenuItem::with_id(
+        app,
+        "reset_strip_width",
+        "恢复待办条默认宽度",
+        true,
+        None::<&str>,
+    )?;
     let mi_mute = CheckMenuItem::with_id(
         app,
         "toggle_mute",
@@ -236,18 +254,34 @@ fn build_app_menu(
     )?;
     let sep = PredefinedMenuItem::separator(app)?;
     let mi_quit = MenuItem::with_id(app, "quit", "退出 EasyTodo", true, None::<&str>)?;
-    let menu = Menu::with_items(
-        app,
-        &[
-            &mi_toggle,
-            &mi_strip,
-            &mi_mute,
-            &mi_wizard,
-            &mi_update,
-            &sep,
-            &mi_quit,
-        ],
-    )?;
+    let menu = if settings.taskbar_strip_width != DEFAULT_TASKBAR_STRIP_WIDTH {
+        Menu::with_items(
+            app,
+            &[
+                &mi_toggle,
+                &mi_strip,
+                &mi_reset_width,
+                &mi_mute,
+                &mi_wizard,
+                &mi_update,
+                &sep,
+                &mi_quit,
+            ],
+        )?
+    } else {
+        Menu::with_items(
+            app,
+            &[
+                &mi_toggle,
+                &mi_strip,
+                &mi_mute,
+                &mi_wizard,
+                &mi_update,
+                &sep,
+                &mi_quit,
+            ],
+        )?
+    };
     Ok((menu, mi_strip, mi_mute, mi_update))
 }
 
@@ -270,6 +304,20 @@ fn handle_menu_event(app: &AppHandle, id: &str) {
                 sync_tray_checkmarks(app, &s);
                 apply_taskbar_strip_visibility(app, s.taskbar_strip_enabled);
             }
+        }
+        "reset_strip_width" => {
+            let state = app.state::<AppState>();
+            let next_enabled = {
+                if let Ok(mut s) = state.settings.lock() {
+                    s.taskbar_strip_width = DEFAULT_TASKBAR_STRIP_WIDTH;
+                    let _ = save_settings(&s);
+                    let _ = app.emit("settings-changed", s.clone());
+                    s.taskbar_strip_enabled
+                } else {
+                    true
+                }
+            };
+            apply_taskbar_strip_visibility(app, next_enabled);
         }
         "toggle_mute" => {
             let state = app.state::<AppState>();
@@ -353,9 +401,15 @@ fn apply_taskbar_strip_visibility(app: &AppHandle, enabled: bool) {
     let Some(win) = app.get_webview_window("taskbar") else {
         return;
     };
+    let width_logical = app
+        .state::<AppState>()
+        .settings
+        .lock()
+        .map(|s| clamp_taskbar_strip_width(s.taskbar_strip_width) as f64)
+        .unwrap_or(DEFAULT_TASKBAR_STRIP_WIDTH as f64);
     if let Some(hwnd) = hwnd_of(&win) {
         let scale = win.scale_factor().unwrap_or(1.0);
-        win32_taskbar::sync_taskbar_strip(hwnd, scale, enabled);
+        win32_taskbar::sync_taskbar_strip(hwnd, scale, enabled, width_logical);
     }
 
     let light = win32_taskbar::is_taskbar_light();
@@ -585,17 +639,36 @@ async fn activate_taskbar_strip(
         return Ok(());
     };
     let is_open = pop.is_visible().unwrap_or(false);
+    let state = app.state::<AppState>();
+
+    // Clicking the taskbar WebView triggers Popover's Focused(false) on mousedown before
+    // this click arrives. Consume that recent blur so clicking to close never flashes back open.
+    let recent_blur = if !is_open {
+        if let Ok(mut guard) = state.last_popover_blur.lock() {
+            match guard.as_ref() {
+                Some((ts, prev_key)) if ts.elapsed() < Duration::from_millis(450) => {
+                    let prev = prev_key.clone();
+                    *guard = None;
+                    Some(prev)
+                }
+                _ => None,
+            }
+        } else {
+            None
+        }
+    } else {
+        None
+    };
 
     let Some(t_key) = target_key else {
         if is_open {
             hide_popover_internal(&app);
-        } else {
+        } else if recent_blur.is_none() {
             show_popover(&app, true);
         }
         return Ok(());
     };
 
-    let state = app.state::<AppState>();
     if is_open {
         let same_as_active = state
             .active_focus_key
@@ -604,6 +677,11 @@ async fn activate_taskbar_strip(
             .unwrap_or(false);
         if same_as_active {
             hide_popover_internal(&app);
+            return Ok(());
+        }
+    } else if let Some(blurred_key) = recent_blur {
+        // Popover just closed on mousedown while showing this same item or general view -> stay closed
+        if blurred_key.is_none() || blurred_key.as_deref() == Some(t_key.as_str()) {
             return Ok(());
         }
     }
@@ -620,6 +698,41 @@ async fn activate_taskbar_strip(
         let _ = pop.emit("popover-focus-todo", FocusPayload { id, is_done });
     }
     Ok(())
+}
+
+#[tauri::command]
+async fn preview_taskbar_strip_width(app: AppHandle, width: u32) -> Result<u32, String> {
+    let clamped = clamp_taskbar_strip_width(width);
+    let enabled = {
+        let state = app.state::<AppState>();
+        let mut guard = state.settings.lock().map_err(|e| e.to_string())?;
+        guard.taskbar_strip_width = clamped;
+        guard.taskbar_strip_enabled
+    };
+    let app_c = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        apply_taskbar_strip_visibility(&app_c, enabled);
+    });
+    Ok(clamped)
+}
+
+#[tauri::command]
+async fn commit_taskbar_strip_width(app: AppHandle, width: u32) -> Result<u32, String> {
+    let clamped = clamp_taskbar_strip_width(width);
+    let next_settings = {
+        let state = app.state::<AppState>();
+        let mut guard = state.settings.lock().map_err(|e| e.to_string())?;
+        guard.taskbar_strip_width = clamped;
+        save_settings(&guard).map_err(|e| e.to_string())?;
+        guard.clone()
+    };
+    let app_c = app.clone();
+    let enabled = next_settings.taskbar_strip_enabled;
+    let _ = app.run_on_main_thread(move || {
+        apply_taskbar_strip_visibility(&app_c, enabled);
+    });
+    let _ = app.emit("settings-changed", next_settings);
+    Ok(clamped)
 }
 
 #[tauri::command]
@@ -758,8 +871,9 @@ fn get_settings(state: State<'_, AppState>) -> Result<AppSettings, String> {
 async fn update_settings(
     app: AppHandle,
     state: State<'_, AppState>,
-    settings: AppSettings,
+    mut settings: AppSettings,
 ) -> Result<AppSettings, String> {
+    settings.taskbar_strip_width = clamp_taskbar_strip_width(settings.taskbar_strip_width);
     let prev = state
         .settings
         .lock()
@@ -778,7 +892,9 @@ async fn update_settings(
         *guard = settings.clone();
     }
     sync_tray_checkmarks(&app, &settings);
-    if prev.taskbar_strip_enabled != settings.taskbar_strip_enabled {
+    if prev.taskbar_strip_enabled != settings.taskbar_strip_enabled
+        || prev.taskbar_strip_width != settings.taskbar_strip_width
+    {
         let app_c = app.clone();
         let enabled = settings.taskbar_strip_enabled;
         let _ = app.run_on_main_thread(move || {
@@ -847,6 +963,11 @@ fn export_todos(
 fn export_skill(dest_path: String) -> Result<String, String> {
     std::fs::write(&dest_path, EMBEDDED_SKILL_MD).map_err(|e| e.to_string())?;
     Ok(dest_path)
+}
+
+#[tauri::command]
+fn get_skill_content() -> String {
+    EMBEDDED_SKILL_MD.to_string()
 }
 
 #[tauri::command]
@@ -1010,6 +1131,8 @@ fn main() {
             clear_unread,
             clear_history,
             activate_taskbar_strip,
+            preview_taskbar_strip_width,
+            commit_taskbar_strip_width,
             focus_todo_from_toast,
             sync_active_focus_key,
             hide_popover,
@@ -1028,6 +1151,7 @@ fn main() {
             migrate_data_directory,
             export_todos,
             export_skill,
+            get_skill_content,
             scan_ai_clients,
             register_ai_client,
             register_ai_clients_batch,
@@ -1090,9 +1214,14 @@ fn main() {
                             .unwrap_or(false);
                         if visible {
                             let state = pop_app.state::<AppState>();
+                            let prev_key = state
+                                .active_focus_key
+                                .lock()
+                                .ok()
+                                .and_then(|k| k.clone());
                             if let Ok(mut blur) = state.last_popover_blur.lock() {
-                                *blur = Some(Instant::now());
-                            }
+                                *blur = Some((Instant::now(), prev_key));
+                            };
                             hide_popover_internal(&pop_app);
                         }
                     }
