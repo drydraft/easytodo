@@ -185,6 +185,8 @@ pub struct AppSettings {
     pub taskbar_strip_enabled: bool,
     #[serde(default = "default_true")]
     pub auto_start: bool,
+    #[serde(default = "default_true")]
+    pub auto_check_updates: bool,
     #[serde(default)]
     pub onboarding_completed: bool,
 }
@@ -209,6 +211,7 @@ impl Default for AppSettings {
             muted: false,
             taskbar_strip_enabled: true,
             auto_start: true,
+            auto_check_updates: true,
             onboarding_completed: false,
         }
     }

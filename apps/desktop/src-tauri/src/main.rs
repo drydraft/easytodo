@@ -9,6 +9,10 @@ use easytodo_core::ipc::{default_pipe_name, start_server, IpcServerHandle};
 use easytodo_core::paths::{
     backups_dir, data_dir, load_settings, migrate_data_dir, resolve_mcp_exe_path, save_settings,
 };
+use easytodo_core::updater::{
+    check_for_updates as core_check_for_updates, download_update_installer,
+    launch_update_installer, UpdateInfo, UpdateProgress,
+};
 use easytodo_core::{
     ActorKind, AppSettings, ClientOperationResult, DetectedClient, IpcEvent, NewTodoInput, Todo,
     TodoSnapshot, TodoStore, UpdateTodoInput, EMBEDDED_SKILL_MD,
@@ -42,6 +46,8 @@ struct AppState {
     settings: Mutex<AppSettings>,
     active_focus_key: Mutex<Option<String>>,
     last_popover_blur: Mutex<Option<Instant>>,
+    latest_update: Mutex<Option<UpdateInfo>>,
+    updating: AtomicBool,
     taskbar_light: AtomicBool,
     unread_tray: AtomicBool,
     _ipc_handle: Mutex<Option<IpcServerHandle>>,
@@ -216,7 +222,10 @@ fn show_toast_for_event(app: &AppHandle, ev: &IpcEvent) {
     if muted {
         return;
     }
-    if ev.event_type != "todo_completed" && ev.event_type != "todo_created" {
+    if ev.event_type != "todo_completed"
+        && ev.event_type != "todo_created"
+        && ev.event_type != "app_update"
+    {
         return;
     }
     if let Some(win) = app.get_webview_window("toast") {
@@ -665,6 +674,77 @@ fn get_manual_mcp_json() -> String {
     standard_mcp_json_snippet()
 }
 
+#[tauri::command]
+fn get_cached_update(state: State<'_, AppState>) -> Option<UpdateInfo> {
+    state.latest_update.lock().ok().and_then(|g| g.clone())
+}
+
+#[tauri::command]
+async fn check_for_updates(app: AppHandle) -> Result<UpdateInfo, String> {
+    let current = env!("CARGO_PKG_VERSION").to_string();
+    let info = tauri::async_runtime::spawn_blocking(move || core_check_for_updates(&current))
+        .await
+        .map_err(|e| format!("检查更新任务异常: {e}"))?
+        .map_err(|e| e.to_string())?;
+
+    let state = app.state::<AppState>();
+    if let Ok(mut guard) = state.latest_update.lock() {
+        *guard = Some(info.clone());
+    }
+    if info.has_update {
+        let _ = app.emit("update-available", info.clone());
+    }
+    Ok(info)
+}
+
+#[tauri::command]
+async fn install_update_now(app: AppHandle) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    if state.updating.swap(true, Ordering::SeqCst) {
+        return Err("正在下载更新，请稍候".into());
+    }
+
+    let cached = state.latest_update.lock().ok().and_then(|g| g.clone());
+    let app_for_dl = app.clone();
+    let res = tauri::async_runtime::spawn_blocking(move || -> Result<PathBuf, String> {
+        let info = match cached {
+            Some(i) if i.has_update && i.download_url.is_some() => i,
+            _ => core_check_for_updates(env!("CARGO_PKG_VERSION")).map_err(|e| e.to_string())?,
+        };
+        if !info.has_update {
+            return Err("当前已是最新版本".into());
+        }
+        let installer_path = download_update_installer(&info, |prog: UpdateProgress| {
+            let _ = app_for_dl.emit("update-progress", prog);
+        })
+        .map_err(|e| e.to_string())?;
+        Ok(installer_path)
+    })
+    .await
+    .map_err(|e| format!("更新线程异常: {e}"))?;
+
+    let installer_path = match res {
+        Ok(p) => p,
+        Err(e) => {
+            state.updating.store(false, Ordering::SeqCst);
+            return Err(e);
+        }
+    };
+
+    if let Err(e) = launch_update_installer(&installer_path) {
+        state.updating.store(false, Ordering::SeqCst);
+        return Err(format!("启动更新安装程序失败: {e}"));
+    }
+
+    // Give the installer process a brief moment to spawn, then exit cleanly so files unlock
+    let app_exit = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(350));
+        app_exit.exit(0);
+    });
+    Ok(())
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let is_first_run_flag = args.iter().any(|a| a == "--first-run");
@@ -690,6 +770,8 @@ fn main() {
             settings: Mutex::new(settings.clone()),
             active_focus_key: Mutex::new(None),
             last_popover_blur: Mutex::new(None),
+            latest_update: Mutex::new(None),
+            updating: AtomicBool::new(false),
             taskbar_light: AtomicBool::new(initial_taskbar_light),
             unread_tray: AtomicBool::new(initial_unread),
             _ipc_handle: Mutex::new(None),
@@ -725,6 +807,9 @@ fn main() {
             register_ai_clients_batch,
             unregister_ai_client,
             get_manual_mcp_json,
+            get_cached_update,
+            check_for_updates,
+            install_update_now,
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
@@ -749,15 +834,25 @@ fn main() {
             )?;
             let mi_wizard =
                 MenuItem::with_id(app, "wizard", "AI 工具接入与设置", true, None::<&str>)?;
+            let mi_update = MenuItem::with_id(app, "check_update", "检查更新", true, None::<&str>)?;
             let sep = PredefinedMenuItem::separator(app)?;
             let mi_quit = MenuItem::with_id(app, "quit", "退出 EasyTodo", true, None::<&str>)?;
             let menu = Menu::with_items(
                 app,
-                &[&mi_toggle, &mi_strip, &mi_mute, &mi_wizard, &sep, &mi_quit],
+                &[
+                    &mi_toggle,
+                    &mi_strip,
+                    &mi_mute,
+                    &mi_wizard,
+                    &mi_update,
+                    &sep,
+                    &mi_quit,
+                ],
             )?;
 
             let mi_strip_c = mi_strip.clone();
             let mi_mute_c = mi_mute.clone();
+            let mi_update_bg = mi_update.clone();
 
             TrayIconBuilder::with_id("main-tray")
                 .icon(tray_image(initial_taskbar_light, initial_unread))
@@ -806,6 +901,10 @@ fn main() {
                         let _ = mi_mute_c.set_checked(next_muted);
                     }
                     "wizard" => ensure_wizard_window(app),
+                    "check_update" => {
+                        ensure_wizard_window(app);
+                        let _ = app.emit("trigger-update-check", ());
+                    }
                     "quit" => app.exit(0),
                     _ => {}
                 })
@@ -899,7 +998,50 @@ fn main() {
                     }
                 })?;
 
-            // 7. Launch onboarding wizard on first run (unless started silently at Windows boot)
+            // 7. Silent startup GitHub Release update check (delayed 10s so startup stays instant)
+            if settings.auto_check_updates {
+                let upd_app = handle.clone();
+                std::thread::Builder::new()
+                    .name("easytodo-startup-update-check".into())
+                    .spawn(move || {
+                        std::thread::sleep(Duration::from_secs(10));
+                        let still_enabled = upd_app
+                            .state::<AppState>()
+                            .settings
+                            .lock()
+                            .map(|s| s.auto_check_updates)
+                            .unwrap_or(true);
+                        if !still_enabled {
+                            return;
+                        }
+                        if let Ok(info) = core_check_for_updates(env!("CARGO_PKG_VERSION")) {
+                            if let Ok(mut guard) = upd_app.state::<AppState>().latest_update.lock() {
+                                *guard = Some(info.clone());
+                            }
+                            if info.has_update {
+                                let _ = mi_update_bg.set_text(format!(
+                                    "发现新版本 v{}（立即更新）",
+                                    info.latest_version
+                                ));
+                                let _ = upd_app.emit("update-available", info.clone());
+                                show_toast_for_event(
+                                    &upd_app,
+                                    &IpcEvent {
+                                        event_type: "app_update".into(),
+                                        todo_ids: vec![],
+                                        summary: format!("发现新版本 v{}", info.latest_version),
+                                        reason: Some("点击打开设置页，一键安装升级".into()),
+                                        project: Some("GitHub Release".into()),
+                                        source: Some("updater".into()),
+                                        count: 1,
+                                    },
+                                );
+                            }
+                        }
+                    })?;
+            }
+
+            // 8. Launch onboarding wizard on first run (unless started silently at Windows boot)
             if is_first_run_flag || (!settings.onboarding_completed && !is_silent_flag) {
                 ensure_wizard_window(&handle);
             }

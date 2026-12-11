@@ -34,7 +34,12 @@ export function ToastView() {
       const p = ev.payload;
       setExiting(false);
       setEvent(p);
-      const label = p.type === 'todo_created' ? 'AI 已记录待办' : 'AI 已自动划掉';
+      const label =
+        p.type === 'app_update'
+          ? '发现新版本'
+          : p.type === 'todo_created'
+            ? 'AI 已记录待办'
+            : 'AI 已自动划掉';
       const hasUndo = p.type === 'todo_completed' && p.todoIds.length > 0;
       announceScreenReader(
         `${label}：${p.summary}${p.reason ? `。${p.reason}` : ''}${hasUndo ? '。可执行撤销。' : ''}`,
@@ -58,6 +63,7 @@ export function ToastView() {
   }
 
   const isCreate = event.type === 'todo_created';
+  const isUpdate = event.type === 'app_update';
   const primaryId = event.todoIds[0] ?? null;
 
   return (
@@ -83,7 +89,9 @@ export function ToastView() {
         }}
         onClick={(e) => {
           if ((e.target as HTMLElement).closest('button')) return;
-          if (primaryId) {
+          if (isUpdate) {
+            api.openWizard().catch(() => {});
+          } else if (primaryId) {
             api.focusTodoFromToast(primaryId, !isCreate).catch(() => {});
           }
           dismiss();
@@ -92,7 +100,7 @@ export function ToastView() {
         <div className="toast-top">
           <span className="toast-kicker">
             {!isCreate && <img src="/assets/icons/ai-done.png" alt="" />}
-            {isCreate ? 'AI 已记录待办' : 'AI 已自动划掉'}
+            {isUpdate ? '发现新版本' : isCreate ? 'AI 已记录待办' : 'AI 已自动划掉'}
             {event.project && <span className="toast-proj">· {event.project}</span>}
           </span>
           <button
@@ -121,8 +129,10 @@ export function ToastView() {
         </div>
         <div className="toast-title">{event.summary}</div>
         <div className="toast-bottom">
-          <span className="toast-reason">{event.reason || (isCreate ? '点击定位查看' : '已自动划掉')}</span>
-          {!isCreate && primaryId && (
+          <span className="toast-reason">
+            {event.reason || (isCreate ? '点击定位查看' : '已自动划掉')}
+          </span>
+          {!isCreate && !isUpdate && primaryId && (
             <button
               className="ghost-text-btn"
               type="button"
@@ -134,6 +144,20 @@ export function ToastView() {
               }}
             >
               撤销
+            </button>
+          )}
+          {isUpdate && (
+            <button
+              className="ghost-text-btn"
+              type="button"
+              style={{ color: 'var(--accent-text)', fontWeight: 500 }}
+              onClick={(e) => {
+                e.stopPropagation();
+                api.openWizard().catch(() => {});
+                dismiss();
+              }}
+            >
+              去更新
             </button>
           )}
         </div>

@@ -8,6 +8,7 @@
 - **AI 原生协作（MCP + Skill）**：内置独立单文件 `easytodo-mcp.exe` 与官方配套 `SKILL.md`——做项目时顺手记待办，收到飞书/微信/QQ 消息截图直接丢给现有 AI 客户端提炼建待办（**零内置模型、零 API Key 配置**）。
 - **更清晰的自动完结**：AI 会话解决对应任务后自动划掉待办并附一句明确原因，任务栏待办条原地亮翡翠绿对勾划掉 3 秒、右下角 3 秒无焦点反馈卡、托盘未读角标、「今日已完结」区直显留痕与一键撤销。
 - **开箱即用一键接入**：免管理员权限 Windows 单用户安装至 `%LocalAppData%\EasyTodo`（确保 MCP 路径永不断链），首次启动自动扫描本机 AI 工具（T3 Code、Claude Code / Claude Desktop、Codex CLI、Antigravity / Gemini CLI、Cursor、Windsurf、VS Code），备份原配置后无损增量注册 MCP 与 Skill，并支持一键取消接入。
+- **GitHub Release 自动检查与一键更新**：内置基于 Windows 原生 WinINet（自动继承系统代理）的更新器，启动时静默检测 GitHub Releases 最新版本；发现新版本后在托盘菜单、右下角轻量提示与设置侧栏高亮翡翠绿「更新」按钮，点击即可流式下载、校验并无感覆盖重启升级（保留全部待办数据与 AI 配置）。
 
 ---
 

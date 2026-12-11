@@ -6,6 +6,7 @@ import type {
   DetectedClient,
   Todo,
   TodoSnapshot,
+  UpdateInfo,
 } from './types';
 
 export const api = {
@@ -72,6 +73,10 @@ export const api = {
   unregisterAiClient: (clientId: string) =>
     invoke<ClientOperationResult>('unregister_ai_client', { clientId }),
   getManualMcpJson: () => invoke<string>('get_manual_mcp_json'),
+
+  getCachedUpdate: () => invoke<UpdateInfo | null>('get_cached_update'),
+  checkForUpdates: () => invoke<UpdateInfo>('check_for_updates'),
+  installUpdateNow: () => invoke<void>('install_update_now'),
 };
 
 export function formatLocalTime(iso: string | null): string {

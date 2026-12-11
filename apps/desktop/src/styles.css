@@ -1170,6 +1170,18 @@ html[data-theme="dark"] .pin-mark {
 }
 .ss-ghost-btn:hover { background: var(--btn-ghost-hover); color: var(--text-primary); }
 .ss-ghost-btn.danger:hover { background: var(--btn-danger-hover); color: var(--btn-danger-text); }
+.ss-ghost-btn.btn-accent-solid {
+  background: var(--accent-btn);
+  color: #FFFFFF;
+}
+.ss-ghost-btn.btn-accent-solid:hover {
+  background: var(--accent-btn-hover);
+  color: #FFFFFF;
+}
+.ss-ghost-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
 
 .ss-main {
   display: flex;

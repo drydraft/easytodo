@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { api } from '../api';
-import type { AppSettings, DataInfo, DetectedClient } from '../types';
+import type {
+  AppSettings,
+  DataInfo,
+  DetectedClient,
+  UpdateInfo,
+  UpdateProgress,
+} from '../types';
 
 type NavKey = 'clients' | 'general' | 'data';
 type ClientsTab = 'scan' | 'manual';
@@ -18,6 +25,7 @@ export function WizardView() {
     muted: false,
     taskbarStripEnabled: true,
     autoStart: true,
+    autoCheckUpdates: true,
     onboardingCompleted: true,
   });
   const [dataInfo, setDataInfo] = useState<DataInfo | null>(null);
@@ -25,6 +33,11 @@ export function WizardView() {
   const [recordingHotkey, setRecordingHotkey] = useState(false);
   const [busy, setBusy] = useState(false);
   const [footerMsg, setFooterMsg] = useState('MCP 服务就绪');
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [installingUpdate, setInstallingUpdate] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState<UpdateProgress | null>(null);
+  const [updateSummary, setUpdateSummary] = useState('当前已是最新版本');
 
   const scan = useCallback(async (preserveSelection = false) => {
     setFooterMsg('正在扫描本机 AI 工具…');
@@ -48,12 +61,87 @@ export function WizardView() {
     }
   }, []);
 
+  const handleCheckUpdate = useCallback(async () => {
+    if (checkingUpdate || installingUpdate) return;
+    setCheckingUpdate(true);
+    setUpdateSummary('正在检查更新…');
+    try {
+      const info = await api.checkForUpdates();
+      setUpdateInfo(info);
+      if (info.hasUpdate) {
+        setUpdateSummary(`发现新版本 v${info.latestVersion}`);
+        setFooterMsg(`发现新版本 v${info.latestVersion}，可立即更新`);
+      } else if (info.noReleaseYet) {
+        setUpdateSummary('当前已是最新预览版');
+        setFooterMsg('GitHub 暂未发布正式 Release');
+      } else {
+        setUpdateSummary(`当前已是最新版本 v${info.currentVersion}`);
+        setFooterMsg('当前已是最新版本');
+      }
+    } catch (e) {
+      setUpdateSummary('检查更新失败');
+      setFooterMsg(String(e));
+    } finally {
+      setCheckingUpdate(false);
+    }
+  }, [checkingUpdate, installingUpdate]);
+
+  const handleInstallUpdate = useCallback(async () => {
+    if (installingUpdate) return;
+    setInstallingUpdate(true);
+    setUpdateSummary('正在下载新版本…');
+    setFooterMsg('正在从 GitHub Release 下载安装包…');
+    try {
+      await api.installUpdateNow();
+      setUpdateSummary('正在启动安装程序…');
+      setFooterMsg('安装程序已启动，即将自动重启升级');
+    } catch (e) {
+      setInstallingUpdate(false);
+      setUpdateProgress(null);
+      setUpdateSummary('更新下载失败');
+      setFooterMsg(String(e));
+    }
+  }, [installingUpdate]);
+
   useEffect(() => {
     scan(false);
     api.getSettings().then(setSettings).catch(() => {});
     api.getDataInfo().then(setDataInfo).catch(() => {});
     api.getManualMcpJson().then(setManualJson).catch(() => {});
-  }, [scan]);
+    api
+      .getCachedUpdate()
+      .then((cached) => {
+        if (cached) {
+          setUpdateInfo(cached);
+          if (cached.hasUpdate) {
+            setUpdateSummary(`发现新版本 v${cached.latestVersion}`);
+          }
+        }
+      })
+      .catch(() => {});
+
+    const unlisteners = [
+      listen<UpdateInfo>('update-available', (ev) => {
+        setUpdateInfo(ev.payload);
+        setUpdateSummary(`发现新版本 v${ev.payload.latestVersion}`);
+      }),
+      listen<UpdateProgress>('update-progress', (ev) => {
+        setUpdateProgress(ev.payload);
+        if (ev.payload.stage === 'installing') {
+          setUpdateSummary('校验通过，正在启动安装…');
+        } else {
+          setUpdateSummary(`下载更新中 ${ev.payload.percent}%`);
+        }
+      }),
+      listen('trigger-update-check', () => {
+        handleCheckUpdate();
+      }),
+    ];
+
+    return () => {
+      unlisteners.forEach((p) => p.then((u) => u()));
+    };
+  }, [scan, handleCheckUpdate]);
 
   // Keyboard shortcuts: F5 rescan, Esc cancel hotkey recording, Hotkey capture
   useEffect(() => {
@@ -293,15 +381,33 @@ export function WizardView() {
 
         <div className="ss-sep" />
         <div className="ss-bottom">
-          <div className="ss-bottom-summary">写入配置前自动创建本地备份</div>
+          <div className="ss-bottom-summary" title={updateInfo?.releaseNotes || ''}>
+            {updateSummary}
+          </div>
           <div className="ss-bottom-btns">
-            <button
-              className="ss-ghost-btn"
-              type="button"
-              onClick={() => api.openBackupsDir().catch(() => {})}
-            >
-              备份目录
-            </button>
+            {updateInfo?.hasUpdate ? (
+              <button
+                className="ss-ghost-btn btn-accent-solid"
+                type="button"
+                disabled={installingUpdate}
+                onClick={handleInstallUpdate}
+              >
+                {installingUpdate
+                  ? updateProgress && updateProgress.percent > 0
+                    ? `下载 ${updateProgress.percent}%`
+                    : '更新中…'
+                  : `更新 v${updateInfo.latestVersion}`}
+              </button>
+            ) : (
+              <button
+                className="ss-ghost-btn"
+                type="button"
+                disabled={checkingUpdate}
+                onClick={handleCheckUpdate}
+              >
+                {checkingUpdate ? '检查中…' : '检查更新'}
+              </button>
+            )}
             <button
               className="ss-ghost-btn danger"
               type="button"
@@ -608,6 +714,22 @@ export function WizardView() {
                   checked={settings.autoStart}
                   aria-label="开机自动启动"
                   onChange={(e) => patchSettings({ autoStart: e.target.checked })}
+                />
+              </div>
+
+              <div className="setting-row">
+                <div>
+                  <div className="setting-label">启动时自动检查 GitHub 更新</div>
+                  <div className="setting-desc">
+                    自动检测 GitHub Releases 新版本，支持一键下载并无感覆盖升级
+                  </div>
+                </div>
+                <input
+                  className="switch"
+                  type="checkbox"
+                  checked={settings.autoCheckUpdates}
+                  aria-label="启动时自动检查更新"
+                  onChange={(e) => patchSettings({ autoCheckUpdates: e.target.checked })}
                 />
               </div>
             </>

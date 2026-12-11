@@ -39,7 +39,29 @@ export interface AppSettings {
   muted: boolean;
   taskbarStripEnabled: boolean;
   autoStart: boolean;
+  autoCheckUpdates: boolean;
   onboardingCompleted: boolean;
+}
+
+export interface UpdateInfo {
+  currentVersion: string;
+  latestVersion: string;
+  hasUpdate: boolean;
+  noReleaseYet: boolean;
+  releaseName: string;
+  releaseNotes: string;
+  releaseUrl: string;
+  assetName: string | null;
+  downloadUrl: string | null;
+  assetSize: number | null;
+  publishedAt: string | null;
+}
+
+export interface UpdateProgress {
+  downloaded: number;
+  total: number;
+  percent: number;
+  stage: string;
 }
 
 export interface IpcEvent {
