@@ -773,7 +773,7 @@ export function WizardView() {
             <BrandMark size={18} />
           </span>
           <span className="prefs-brand-name">EasyTodo</span>
-          <span className="prefs-ver">{dataInfo?.appVersion || '0.1.0'}</span>
+          <span className="prefs-ver">{dataInfo?.appVersion || '1.0.0'}</span>
         </div>
 
         <nav className="prefs-nav" aria-label="设置导航">
