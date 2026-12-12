@@ -28,6 +28,7 @@ import {
   type LinearScrollController,
 } from '../utils/smoothScroll';
 import type { AppSettings, FocusPayload, Todo, TodoSnapshot } from '../types';
+import { expandedStageHeight, pruneHiddenUndos } from './popoverLayout';
 
 const EMPTY_SNAP: TodoSnapshot = {
   open: [],
@@ -113,7 +114,7 @@ export function PopoverView() {
 
   // Per-row non-blocking choreography states (Complete / Undo / Delete)
   const [completingIds, setCompletingIds] = useState<Set<string>>(() => new Set());
-  const [undoingIds, setUndoingIds] = useState<Set<string>>(() => new Set());
+  const [undoingIds, setUndoingIds] = useState<Map<string, UndoAction['kind']>>(() => new Map());
   const [deletingIds, setDeletingIds] = useState<Set<string>>(() => new Set());
 
   // Drag-to-reorder & keyboard grab-move-drop state
@@ -167,8 +168,9 @@ export function PopoverView() {
 
   const completingRef = useRef<Set<string>>(new Set());
   const deletingRef = useRef<Set<string>>(new Set());
-  const undoingRef = useRef<Set<string>>(new Set());
+  const undoingRef = useRef(undoingIds);
   undoingRef.current = undoingIds;
+  const restoringDeleteRef = useRef(false);
   const editingIdRef = useRef<string | null>(editingId);
   editingIdRef.current = editingId;
   const historyOpenRef = useRef<boolean>(historyOpen);
@@ -394,7 +396,9 @@ export function PopoverView() {
 
     const unlisteners = [
       listen('todos-changed', () => {
-        refresh();
+        // add_todo emits before returning its new id. Mark the restored row
+        // before the first snapshot paints it, then refresh in executeUndo.
+        if (!restoringDeleteRef.current) refresh();
       }),
       listen<AppSettings>('settings-changed', (ev) => {
         setSettings(ev.payload);
@@ -587,6 +591,12 @@ export function PopoverView() {
   const visibleOpenRef = useRef(visibleOpen);
   visibleOpenRef.current = visibleOpen;
 
+  useEffect(() => {
+    if (undoingIds.size && visibleOpen.length < snap.open.length) {
+      setUndoingIds((prev) => pruneHiddenUndos(prev, snap.open, visibleOpen));
+    }
+  }, [undoingIds, snap.open, visibleOpen]);
+
   const isStackable = visibleOpen.length > 1;
   const isDeckStacked = isStackable && !panelExpanded;
   const stackedDeckH = getUpwardStackDeckHeight(visibleOpen.length);
@@ -667,29 +677,20 @@ export function PopoverView() {
     }
 
     const naturalH = Math.ceil(inner?.scrollHeight ?? 0);
-    let baseH: number;
-
-    if (lockedExpandedHRef.current === null) {
-      baseH = Math.min(naturalH, maxStageH);
-      lockedExpandedHRef.current = baseH;
-    } else {
-      baseH = Math.min(lockedExpandedHRef.current, maxStageH);
-
-      if (
-        allowGrowOnNextLayoutRef.current ||
-        editingId !== null ||
-        visibleOpen.length > prevOpenLen
-      ) {
-        baseH = Math.min(Math.max(baseH, naturalH), maxStageH);
-        allowGrowOnNextLayoutRef.current = false;
-      }
-
-      lockedExpandedHRef.current = baseH;
-    }
+    const stage = expandedStageHeight({
+      locked: lockedExpandedHRef.current,
+      natural: naturalH,
+      max: maxStageH,
+      openCount: snap.open.length,
+      allowGrow:
+        allowGrowOnNextLayoutRef.current || editingId !== null || visibleOpen.length > prevOpenLen,
+    });
+    lockedExpandedHRef.current = stage.locked;
+    allowGrowOnNextLayoutRef.current = false;
 
     // Temporary overlay floors (History sheet / #project suggestions) expand the stage while open
     // without polluting lockedExpandedHRef, so closing them smoothly shrinks back to baseH.
-    let nextH = baseH;
+    let nextH = stage.height;
     if (historyOpen) {
       nextH = Math.max(nextH, Math.min(MIN_HISTORY_STAGE_H, maxStageH));
     }
@@ -709,6 +710,7 @@ export function PopoverView() {
   }, [
     panelExpanded,
     visibleOpen.length,
+    snap.open.length,
     stackedDeckH,
     snap.todayDone.length,
     filterTabs.length,
@@ -1273,7 +1275,11 @@ export function PopoverView() {
   // Trigger non-blocking 3-act completion animation; commit to backend when dissolve wave finishes
   const handleCompleteTodo = useCallback(
     (todo: Todo) => {
-      if (completingRef.current.has(todo.id) || deletingRef.current.has(todo.id)) return;
+      if (
+        completingRef.current.has(todo.id) ||
+        deletingRef.current.has(todo.id) ||
+        undoingRef.current.has(todo.id)
+      ) return;
       if (activeFocusKey === `open:${todo.id}`) setActiveFocusKey(null);
       if (editingId === todo.id) setEditingId(null);
       completingRef.current.add(todo.id);
@@ -1303,7 +1309,11 @@ export function PopoverView() {
   // Trigger non-blocking crimson delete animation; commit to backend when crimson wave finishes
   const handleDeleteTodo = useCallback(
     (todo: Todo) => {
-      if (completingRef.current.has(todo.id) || deletingRef.current.has(todo.id)) return;
+      if (
+        completingRef.current.has(todo.id) ||
+        deletingRef.current.has(todo.id) ||
+        undoingRef.current.has(todo.id)
+      ) return;
       if (activeFocusKey === `open:${todo.id}`) setActiveFocusKey(null);
       if (editingId === todo.id) setEditingId(null);
       deletingRef.current.add(todo.id);
@@ -1342,11 +1352,7 @@ export function PopoverView() {
         setHistoryOpen(false);
         setConfirmClearHistory(false);
       }
-      setUndoingIds((prev) => {
-        const next = new Set(prev);
-        next.add(id);
-        return next;
-      });
+      setUndoingIds((prev) => new Map(prev).set(id, 'complete'));
       api
         .reopenTodo(id)
         .then(async () => {
@@ -1361,7 +1367,7 @@ export function PopoverView() {
         })
         .catch(() => {
           setUndoingIds((prev) => {
-            const next = new Set(prev);
+            const next = new Map(prev);
             next.delete(id);
             return next;
           });
@@ -1373,7 +1379,7 @@ export function PopoverView() {
   const handleUndoAnimDone = useCallback((id: string) => {
     setUndoingIds((prev) => {
       if (!prev.has(id)) return prev;
-      const next = new Set(prev);
+      const next = new Map(prev);
       next.delete(id);
       return next;
     });
@@ -1387,7 +1393,7 @@ export function PopoverView() {
     if (action.kind === 'complete') {
       handleReopenWithUndoFx(action.id, false);
     } else {
-      allowGrowOnNextLayoutRef.current = true;
+      restoringDeleteRef.current = true;
       api
         .addTodo({
           title: action.title,
@@ -1396,15 +1402,16 @@ export function PopoverView() {
           pinned: action.pinned,
         })
         .then((restored) => {
-          setUndoingIds((prev) => {
-            const next = new Set(prev);
-            next.add(restored.id);
-            return next;
-          });
+          allowGrowOnNextLayoutRef.current = true;
+          setUndoingIds((prev) => new Map(prev).set(restored.id, 'delete'));
         })
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => {
+          restoringDeleteRef.current = false;
+          refresh();
+        });
     }
-  }, [undoBar, handleReopenWithUndoFx]);
+  }, [undoBar, handleReopenWithUndoFx, refresh]);
 
   // Linear-style keyboard navigation + Esc cascade + Ctrl+Z undo + Escape drag cancel
   useEffect(() => {
@@ -2030,7 +2037,7 @@ export function PopoverView() {
                         isSelected={selectedIdx === idx}
                         isUnread={t.unreadEvent !== 'none'}
                         isCompleting={completingIds.has(t.id)}
-                        isUndoing={undoingIds.has(t.id)}
+                        undoKind={undoingIds.get(t.id)}
                         isDeleting={deletingIds.has(t.id)}
                         isDragging={draggingId === t.id}
                         isAnyDragging={draggingId !== null}
@@ -2140,7 +2147,7 @@ export function PopoverView() {
 
           {/* Floating Overlay Undo Pill (Zero layout shift / Zero pointer drift) */}
           {undoBar && !historyOpen && (
-            <div className="pop-undo-bar" role="status" aria-live="polite">
+            <div className="pop-undo-bar" data-kind={undoBar.kind} role="status" aria-live="polite">
               <span className="pop-undo-text">
                 {undoBar.kind === 'delete' ? '已删除 ' : '已完成 '}
                 <strong>{undoBar.title}</strong>

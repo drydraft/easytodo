@@ -36,7 +36,7 @@ interface TodoCardItemProps {
   isSelected: boolean;
   isUnread: boolean;
   isCompleting: boolean;
-  isUndoing: boolean;
+  undoKind?: 'complete' | 'delete';
   isDeleting: boolean;
   isDragging: boolean;
   isAnyDragging: boolean;
@@ -96,7 +96,7 @@ export function TodoCardItem({
   isSelected,
   isUnread,
   isCompleting,
-  isUndoing,
+  undoKind,
   isDeleting,
   isDragging,
   isAnyDragging,
@@ -148,6 +148,8 @@ export function TodoCardItem({
   onDeleteDoneRef.current = onDeleteAnimDone;
   const todoRef = useRef(todo);
   todoRef.current = todo;
+  const isUndoing = undoKind !== undefined;
+  const undoDirection = undoKind === 'delete' ? 'restore-delete' : 'undo';
 
   useEffect(() => {
     return () => {
@@ -185,7 +187,7 @@ export function TodoCardItem({
     return cancel;
   }, [isCompleting]);
 
-  // Trigger Reverse 3-act Undo Choreography (6px amber halftone R->L materialize -> checkmark retracts -> veil clears)
+  // Start the appropriate reveal before the restored card's first paint.
   useLayoutEffect(() => {
     if (!isUndoing) return;
     const cardEl = cardRef.current;
@@ -207,11 +209,11 @@ export function TodoCardItem({
       pathEl,
       sparkEl,
       canvasEl,
-      direction: 'undo',
+      direction: undoDirection,
       onDone: () => onUndoDoneRef.current(todoRef.current.id),
     });
     return cancel;
-  }, [isUndoing]);
+  }, [isUndoing, undoDirection]);
 
   // Trigger Crimson Delete Choreography (crimson veil + crisp shrink pulse -> 6px crimson halftone R->L wave)
   useEffect(() => {
@@ -559,7 +561,7 @@ export function TodoCardItem({
           <div
             ref={veilRef}
             className="todo-gray-veil"
-            data-tone={isDeleting ? 'delete' : isUndoing ? 'undo' : 'complete'}
+            data-tone={isDeleting ? 'delete' : isUndoing ? undoDirection : 'complete'}
             aria-hidden="true"
           >
             <div ref={checkStageRef} className="todo-check-stage">

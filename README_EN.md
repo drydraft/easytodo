@@ -9,7 +9,7 @@
 Zero built-in models · Zero API keys · Transparent taskbar strip · Native MCP & Skill
 
 [![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011-0A8155?style=flat-square&logo=windows&logoColor=white)](https://github.com/drydraft/easytodo/releases)
-[![Release](https://img.shields.io/badge/Version-v1.0.3-10B276?style=flat-square)](https://github.com/drydraft/easytodo/releases)
+[![Release](https://img.shields.io/badge/Version-v1.0.4-10B276?style=flat-square)](https://github.com/drydraft/easytodo/releases)
 [![Stack](https://img.shields.io/badge/Tauri%20v2-Rust%20%2B%20React-181B22?style=flat-square)](docs/ARCHITECTURE.md)
 [![MCP](https://img.shields.io/badge/MCP-29%20Integrations-10B276?style=flat-square)](docs/AI_INTEGRATION.md)
 [![License](https://img.shields.io/badge/License-MIT-4D5856?style=flat-square)](LICENSE)
@@ -87,7 +87,7 @@ T3 Code is a desktop app that orchestrates agents from multiple providers, inclu
 
 ### 1. Transparent Taskbar Strip
 
-On the classic Windows 10 taskbar, EasyTodo narrows the task button area and restores it when the strip closes. On the native Windows 11 taskbar, the strip fits the available gap, shrinks or hides as buttons fill the space, and returns when room opens up. It also hides for full-screen apps and hidden or vertical taskbars. The tray icon and hotkey remain available.
+On the classic Windows 10 taskbar, EasyTodo narrows the task button area and restores it when the strip closes. On Windows 11, the strip shrinks to fit beside the tray. If space runs out, it can move to the left of a centered Start button until room opens up beside the tray. It hides when no safe gap is available, during full-screen use and on hidden or vertical taskbars. The tray icon and hotkey remain available.
 
 | Action | Behavior |
 | :--- | :--- |
@@ -106,7 +106,7 @@ Summon via `Alt+Shift+T`, clicking the taskbar strip, or clicking the tray icon;
 - **Session height lock**: Locks viewport height once expanded—completing, undoing, filtering, showing the 4s floating Undo bar, or opening the History sheet all animate in place with zero target drift.
 - **Drag-to-reorder & pinning**: Left 6-dot grip handle supports pointer drag (edge auto-scroll, emerald drop indicator, `Esc` cancel, FLIP settle) and keyboard reorder (`Space` + `↑/↓`), persisted to SQLite `sort_order` and synced to the taskbar; dragging across the pin boundary updates pin state automatically.
 - **Quick-add & inline edit**: Hit Enter to add, type `#` for project autocomplete (inherits active filter); click a card to edit title, notes, and project tags inline with CJK IME guards.
-- **Tri-tone `6px` halftone waves**: **Complete** (emerald L→R wipe + self-drawing check), **Undo** (amber R→L reverse materialize), **Delete** (crimson R→L dissolve + 4s floating Undo bar).
+- **6px halftone waves**. Completing a task draws a green check. Undoing completion brings it back in amber from the right. Deleting a task dissolves it in red, and undoing deletion rebuilds it in red from the left.
 - **Unified elastic scroll**: Nonlinear wheel damping paired with an arrowless floating `LinearScrollbar`; both wheel and thumb drag share the same `tanh` rubber-band curve and critically-damped return spring.
 
 <details>

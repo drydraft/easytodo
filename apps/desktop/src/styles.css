@@ -1714,7 +1714,7 @@
     backdrop-filter: blur(0.6px);
     -webkit-backdrop-filter: blur(0.6px);
   }
-  .todo-gray-veil[data-tone="delete"] {
+  .todo-gray-veil:is([data-tone="delete"], [data-tone="restore-delete"]) {
     background: var(--veil-delete-bg);
   }
   .todo-check-stage {
@@ -1733,7 +1733,7 @@
     block-size: 30px;
     overflow: visible;
   }
-  .todo-gray-veil[data-tone="delete"] .todo-big-check {
+  .todo-gray-veil:is([data-tone="delete"], [data-tone="restore-delete"]) .todo-big-check {
     display: none;
   }
   .todo-delete-mark {
@@ -1747,7 +1747,7 @@
     stroke-linejoin: round;
     filter: drop-shadow(0 0 6px var(--err-glow));
   }
-  .todo-gray-veil[data-tone="delete"] .todo-delete-mark {
+  .todo-gray-veil:is([data-tone="delete"], [data-tone="restore-delete"]) .todo-delete-mark {
     display: block;
   }
   .todo-big-check-path {
@@ -1948,6 +1948,14 @@
     align-items: center;
     text-align: center;
     gap: 6px;
+    transition: translate 220ms var(--ease);
+  }
+  /* Leave the undo button clear of the last line without changing measured height. */
+  .popover-body-stage:has(.pop-undo-bar) .empty-hero {
+    translate: 0 -22px;
+  }
+  .popover-body-stage:has(.pop-undo-bar) .empty-hero + .today-done-section {
+    translate: 0 -48px;
   }
   .empty-hero-icon {
     inline-size: 28px;
@@ -1992,10 +2000,16 @@
       opacity 220ms cubic-bezier(0.16, 1, 0.3, 1),
       translate 260ms cubic-bezier(0.16, 1, 0.3, 1);
   }
+  .pop-undo-bar[data-kind="delete"] {
+    box-shadow: inset 2px 0 var(--err-dot), 0 8px 24px rgba(8, 14, 12, 0.16), var(--control-shadow);
+  }
   @starting-style {
     .pop-undo-bar {
       opacity: 0;
       translate: 0 10px;
+    }
+    .pop-undo-bar[data-kind="delete"] {
+      translate: -8px 0;
     }
   }
   .pop-undo-text {
@@ -2280,6 +2294,9 @@
   /* Under Windows reduced-motion (often toggled off globally via SPI_GETCLIENTAREAANIMATION),
      keep active user-triggered deck/sheet curves composed & smooth while removing spring overshoot. */
   @media (prefers-reduced-motion: reduce) {
+    .empty-hero, .pop-undo-bar {
+      transition-property: opacity;
+    }
     .inline-editor,
     .toast-stage,
     .toast-card {
@@ -3261,24 +3278,10 @@
     flex-shrink: 0;
     display: block;
   }
-  [data-framed-dark="true"] {
-    border-radius: 4.5px;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) [data-mono-dark="true"] {
-      filter: invert(1) brightness(1.18);
-    }
-    :root:not([data-theme="light"]) [data-framed-dark="true"] {
-      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.16);
-    }
-  }
-  :root[data-theme="dark"] [data-mono-dark="true"],
-  :root:has(> head > meta[name="color-scheme"][content="dark"]) [data-mono-dark="true"] {
-    filter: invert(1) brightness(1.18);
-  }
-  :root[data-theme="dark"] [data-framed-dark="true"],
-  :root:has(> head > meta[name="color-scheme"][content="dark"]) [data-framed-dark="true"] {
-    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.16);
+  .client-logo[data-backplate="true"] {
+    background: white;
+    box-shadow: 0 0 0 1px white;
+    border-radius: 3px;
   }
   .client-name {
     font-size: 12.5px;

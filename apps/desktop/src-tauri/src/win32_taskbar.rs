@@ -231,6 +231,9 @@ mod imp {
         }
     }
 
+    const MIN_STRIP_WIDTH: f64 = 112.0;
+    const STRIP_MARGIN: f64 = 6.0;
+
     fn strip_in_gap(
         shell: ScreenRect,
         left: i32,
@@ -239,9 +242,9 @@ mod imp {
         width_logical: f64,
     ) -> Option<ScreenRect> {
         let px = |logical: f64| (logical * scale).round() as i32;
-        let right = end - px(6.0);
-        let width = px(width_logical.clamp(112.0, 420.0)).min(right - left);
-        if width < px(112.0) {
+        let right = end - px(STRIP_MARGIN);
+        let width = px(width_logical.clamp(MIN_STRIP_WIDTH, 420.0)).min(right - left);
+        if width < px(MIN_STRIP_WIDTH) {
             return None;
         }
         let height = (shell.height() - 2 * px(4.0))
@@ -375,7 +378,9 @@ mod imp {
             return reserve_classic(band, shell_rect, tray?.left, scale_factor, width_logical);
         }
         release_taskbar_space();
-        let (buttons_end, end) = xaml::gap(shell, shell_rect, tray.map(|t| t.left))?;
+        let min_gap = (MIN_STRIP_WIDTH * scale_factor).round() as i32
+            + (STRIP_MARGIN * scale_factor).round() as i32;
+        let (buttons_end, end) = xaml::gap(shell, shell_rect, tray.map(|t| t.left), min_gap)?;
         strip_in_gap(shell_rect, buttons_end, end, scale_factor, width_logical)
     }
 
@@ -407,13 +412,14 @@ mod imp {
         #[test]
         #[ignore = "checks UI Automation against the local Explorer shell"]
         fn live_uia_query() {
+            let _guard = xaml::SAMPLE_TEST.lock().unwrap();
             let shell = primary_taskbar();
             let bounds = rect(shell).unwrap();
             xaml::measure(Some((shell, bounds)));
             assert!(xaml::has_sample(shell, bounds));
             if classic_band(shell).is_none() {
                 let tray = child(shell, "TrayNotifyWnd").and_then(rect).map(|t| t.left);
-                println!("XAML taskbar gap {:?}", xaml::gap(shell, bounds, tray));
+                println!("XAML taskbar gap {:?}", xaml::gap(shell, bounds, tray, 118));
             }
         }
 
@@ -428,6 +434,20 @@ mod imp {
             let work_area = query_work_area();
             let tray = rect(child(shell, "TrayNotifyWnd").unwrap()).unwrap();
             let shell_rect = rect(shell).unwrap();
+            // Never compete with a running copy's tracker for Explorer's band.
+            let running =
+                unsafe { FindWindowW(std::ptr::null(), wide("EasyTodo Taskbar").as_ptr()) };
+            if !running.is_null() {
+                assert_ne!(
+                    unsafe { IsWindowVisible(running) }, 0,
+                    "close the other copy before testing reservation"
+                );
+                let strip = rect(running).unwrap();
+                println!("Read-only check of running copy: {before:?} {strip:?} {tray:?}");
+                assert_eq!(before.0.right, strip.left);
+                assert!(before.1.right <= strip.left && strip.right < tray.left);
+                return;
+            }
             struct Restore;
             impl Drop for Restore {
                 fn drop(&mut self) {

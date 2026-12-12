@@ -1,0 +1,153 @@
+{
+  "amp": {
+    "file": "amp.svg",
+    "source": "https://ampcode.com/favicon.svg?v=2",
+    "sha256": "480fa1640e709361fb73f0c85b3cb7e1d4a2c5a4ab9eecf9a1e3619d47c25a66"
+  },
+  "antigravity": {
+    "file": "antigravity.svg",
+    "source": "https://antigravity.google/favicon.svg",
+    "sha256": "de7911c3d206a3d2fe3d5b4e76e84b185c581d7a259406f64db247b5b824f02e"
+  },
+  "cherrystudio": {
+    "file": "cherrystudio.png",
+    "source": "https://www.cherry-ai.com/assets/favicon-BmbgeFTf.png",
+    "sha256": "5f742ba1de17aac360cffbc1ab77aac3cfa1632cf8be0abe66cc3f97dc719b8b"
+  },
+  "claude-code": {
+    "file": "claude-code.png",
+    "source": "https://Anthropic.gallery.vsassets.io/_apis/public/gallery/publisher/Anthropic/extension/claude-code/latest/assetbyname/Microsoft.VisualStudio.Services.Icons.Default",
+    "sha256": "e8dba9ae740e482533638ba1f4a45f6dc79cf0695428977f085d210781ae094b"
+  },
+  "claude": {
+    "file": "claude.svg",
+    "source": "https://claude.com/icon.svg",
+    "sha256": "b150888bc7257af83e3b85d3c2be4294f88986026f8168f6c12fc1fde6697350"
+  },
+  "cline": {
+    "file": "cline.svg",
+    "source": "https://raw.githubusercontent.com/cline/cline/main/apps/vscode/assets/icons/icon.svg",
+    "sha256": "6aab009bf089a8dc1b5452c05c471244a08595b78fd639835eacc0821b887c06",
+    "backplate": true
+  },
+  "codebuddy": {
+    "file": "codebuddy.svg",
+    "source": "https://download.codebuddy.cn/web/website/c3e784ac2eb7d9ce0dfade72df9b02c0905f8a71/assets/logo.svg",
+    "sha256": "149baa45b9f9370c15f20d599afe381aa138e4fc13acf503f435c571ac93ecf5"
+  },
+  "codex": {
+    "file": "codex.png",
+    "source": "OpenAI.Codex_26.1209.2770.0_x64__2p2nqsd0c76g0/assets/Square44x44Logo.targetsize-96_altform-lightunplated.png",
+    "sha256": "d262a03f882343be58c3327c4567d1273d21e60aa68cdc0fa1947f6173a76bcd",
+    "backplate": true
+  },
+  "comate": {
+    "file": "comate.ico",
+    "source": "https://comate.baidu.com/favicon.ico",
+    "sha256": "4abe7a918865bced3edfd1602e106b761463bbfd1c8410e2bd3ec96d146c933f"
+  },
+  "copilot": {
+    "file": "copilot.png",
+    "source": "https://GitHub.gallery.vsassets.io/_apis/public/gallery/publisher/GitHub/extension/copilot/latest/assetbyname/Microsoft.VisualStudio.Services.Icons.Default",
+    "sha256": "10812cc1baceeb1d932232e69e1121f290faedca3f400289c24293f1e8d57d0b"
+  },
+  "cursor": {
+    "file": "cursor.svg",
+    "source": "https://cursor.com/marketing-static/favicon-light.svg",
+    "sha256": "78f169abca311d70e18ada789ccf1a55b4ca0306822f21a9ab0c2658ed88dbe0"
+  },
+  "droid": {
+    "file": "droid.svg",
+    "source": "https://factory.com/favicon.svg",
+    "sha256": "416ea4962d7b0b8be8bec7f7190c13c22d5f20fdcac401aa72886fd5c81d2fb2"
+  },
+  "gemini": {
+    "file": "gemini.png",
+    "source": "https://geminicli.com/icon.png",
+    "sha256": "351e9f5b1bf863d738cd7be4ed040a625a1419450ae7fc490143e4042b7c2438"
+  },
+  "iflow": {
+    "file": "iflow.png",
+    "source": "https://cli.iflow.cn/img/favicon.ico",
+    "sha256": "990d1032ea7e66f8550581e4bb0980a90dcaf996a1de75d4272ab14220412f36"
+  },
+  "kilocode": {
+    "file": "kilocode.svg",
+    "source": "https://kilo.ai/favicon/favicon.svg?v=3",
+    "sha256": "729bf088d9a114d567f133acf36f613cabd83662e4616afcea5ea403e87be8d2"
+  },
+  "kimi": {
+    "file": "kimi.ico",
+    "source": "https://raw.githubusercontent.com/MoonshotAI/kimi-code/23c7d20173826a4d21b6acbfdc9009143d859ade/docs/public/favicon.ico",
+    "sha256": "82dc4455113baa928b4eeb98f3ac17e4384811d8446ad831f3bd10581eff5e12"
+  },
+  "kiro": {
+    "file": "kiro.svg",
+    "source": "https://kiro.dev/icon.svg?fe599162bb293ea0",
+    "sha256": "774cbc1c7ecec8c935a6091595583d7a92fc8289d6f1db3f071c0f50c61c369f"
+  },
+  "lingma": {
+    "file": "lingma.png",
+    "source": "https://img.alicdn.com/imgextra/i1/O1CN01BN6Jtc1lCfJNviV7H_!!6000000004783-2-tps-134-133.png",
+    "sha256": "9837f4084455ee8aa93c5d3adf290931d63e481339478ae673709394cefd1b07"
+  },
+  "opencode": {
+    "file": "opencode.png",
+    "source": "https://opencode.ai/favicon-96x96-v3.png",
+    "sha256": "aa34092540de60c889610edfa3c25316e215f12d88af29cfba530d09aee7265c"
+  },
+  "pi": {
+    "file": "pi.svg",
+    "source": "https://pi.dev/favicon.svg",
+    "sha256": "d266b2c1d2c7bf169ca30d438963b176fba16fea6263b9ac30c8302f34ad7ce7"
+  },
+  "qoder": {
+    "file": "qoder.svg",
+    "source": "https://qoder.com/favIcon.svg",
+    "sha256": "5e1843cb50c4613855024453e76d5c06d2ca5562efebc12b4fcd80cf9ece1dd0"
+  },
+  "qwen": {
+    "file": "qwen.png",
+    "source": "https://qwenlm.github.io/qwen-code-docs/favicon.png?v=2",
+    "sha256": "ad7aaf529ec001319a5fdd5481a147d1293355a8c6619e65036eb459c8291521",
+    "backplate": true
+  },
+  "roocode": {
+    "file": "roocode.svg",
+    "source": "https://raw.githubusercontent.com/RooCodeInc/Roo-Code/main/src/assets/icons/icon.svg",
+    "sha256": "000ec2162a72986334d517641efa3502735f6b53b9293d9772db92be679c8032",
+    "backplate": true
+  },
+  "t3code": {
+    "file": "t3code.png",
+    "source": "https://raw.githubusercontent.com/pingdotgg/t3code/main/apps/web/public/icon-192x192.png",
+    "sha256": "739c4be276931776259477715c1c4b0d1f0da56ec7f1c05cc04fc5eec13f1d70"
+  },
+  "trae": {
+    "file": "trae.png",
+    "source": "https://lf-cdn.trae.com.cn/obj/trae-com-cn/trae_website_prod_cn/favicon.png",
+    "sha256": "49d523938a22af5a70dd79923725df38674823026e2f917e76337319969f4af4"
+  },
+  "vscode": {
+    "file": "vscode.svg",
+    "source": "https://code.visualstudio.com/assets/branding/visual-studio-code-icons.zip#visual-studio-code-icons/vscode.svg",
+    "sha256": "74ad401c6487a0dc5af1f6b2935556ab2d3553ae45effc7e1697b4d117d046b6"
+  },
+  "windsurf": {
+    "file": "windsurf.svg",
+    "source": "https://exafunction.github.io/public/brand/windsurf-black-symbol.svg",
+    "sha256": "5cab2b369a377f5e37e2fb67d1855ecf2d69a08a25e8ef531a9439d0e020f69c",
+    "backplate": true
+  },
+  "workbuddy": {
+    "file": "workbuddy.svg",
+    "source": "https://assets.workbuddy.cn/web/workbuddy/5be26cfd913638ae96eb8a40f563b6db02c68f77/assets/logo.svg",
+    "sha256": "10ccbc099e7bc3d5ff12c315c4edd7b21386aa7166c1ec19997b3d55010d5c7d"
+  },
+  "zed": {
+    "file": "zed.svg",
+    "source": "https://raw.githubusercontent.com/zed-industries/zed/main/assets/images/zed_logo.svg",
+    "sha256": "c6f6b6b78dbab2d730cb56df7949a9720aa5b80bc2c01cfacdd3674f7f0c4a00",
+    "backplate": true
+  }
+}

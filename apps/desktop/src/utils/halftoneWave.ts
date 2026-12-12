@@ -1,4 +1,5 @@
 export type HalftoneDirection = 'complete' | 'undo' | 'delete';
+type CardDirection = HalftoneDirection | 'restore-delete';
 export type ThemeMode = 'dark' | 'light';
 
 export const TOAST_COMPLETE_MS = 900;
@@ -6,6 +7,7 @@ export const TOAST_UNDO_MS = 680;
 export const TODO_COMPLETE_MS = 1040;
 export const TODO_UNDO_MS = 980;
 export const TODO_DELETE_MS = 560;
+export const TODO_RESTORE_DELETE_MS = 620;
 
 const HALFTONE_PITCH = 6;
 const HALFTONE_MAX_R = 2.08;
@@ -70,8 +72,8 @@ function fieldNoise(x: number, y: number, tSec: number): number {
   );
 }
 
-function sampleHalftoneColor(energy: number, mode: ThemeMode, dir: HalftoneDirection): string {
-  if (dir === 'delete') {
+function sampleHalftoneColor(energy: number, mode: ThemeMode, dir: CardDirection): string {
+  if (dir === 'delete' || dir === 'restore-delete') {
     if (mode === 'light') {
       if (energy < 0.45) {
         const k = energy / 0.45;
@@ -171,7 +173,7 @@ export function drawHalftoneWave(
   frontX: number,
   sweepU: number,
   mode: ThemeMode,
-  dir: HalftoneDirection,
+  dir: CardDirection,
   tSec: number,
   trailW = 62,
   leadW = 22,
@@ -187,7 +189,7 @@ export function drawHalftoneWave(
   const startX = -10;
   const startY = -8;
   const halfH = h * 0.5;
-  const dirSign = dir === 'complete' ? 1 : -1;
+  const dirSign = dir === 'complete' || dir === 'restore-delete' ? 1 : -1;
 
   for (let iy = 0; iy <= rows; iy++) {
     const y = startY + iy * HALFTONE_PITCH;
@@ -237,7 +239,7 @@ function setSurfaceMask(
   frontX: number,
   w: number,
   sweepU: number,
-  dir: HalftoneDirection,
+  dir: CardDirection,
   modeType: 'dissolve' | 'materialize',
 ) {
   if (sweepU <= 0) {
@@ -251,14 +253,17 @@ function setSurfaceMask(
   const p1 = ((frontX + feather) / w) * 100;
 
   if (modeType === 'materialize') {
-    if (p1 <= -4) {
+    const fromLeft = dir === 'restore-delete';
+    if (fromLeft ? p0 >= 104 : p1 <= -4) {
       el.style.opacity = '1';
       el.style.webkitMaskImage = 'none';
       el.style.maskImage = 'none';
       return;
     }
     el.style.opacity = '1';
-    const g = `linear-gradient(78deg, transparent ${p0.toFixed(1)}%, rgba(0,0,0,0.46) ${((p0 + p1) * 0.5).toFixed(1)}%, #000 ${p1.toFixed(1)}%, #000 100%)`;
+    const g = fromLeft
+      ? `linear-gradient(102deg, #000 ${p0.toFixed(1)}%, transparent ${p1.toFixed(1)}%)`
+      : `linear-gradient(78deg, transparent ${p0.toFixed(1)}%, rgba(0,0,0,0.46) ${((p0 + p1) * 0.5).toFixed(1)}%, #000 ${p1.toFixed(1)}%, #000 100%)`;
     el.style.webkitMaskImage = g;
     el.style.maskImage = g;
     return;
@@ -414,7 +419,7 @@ export interface TodoCardChoreographyOptions {
   pathEl: SVGPathElement;
   sparkEl: HTMLElement;
   canvasEl: HTMLCanvasElement;
-  direction: HalftoneDirection;
+  direction: CardDirection;
   onDone: () => void;
 }
 
@@ -423,6 +428,7 @@ export interface TodoCardChoreographyOptions {
  * - Complete (L->R emerald, ~1040ms): light gray veil -> self-drawing calligraphic checkmark -> 6px halftone wave dissolve
  * - Undo (R->L amber, ~980ms): 6px amber halftone wave materialize -> checkmark self-retracts -> light gray veil clears
  * - Delete (R->L crimson, ~560ms): crimson veil + crisp shrink pulse -> 6px crimson halftone wave sweep from trash button
+ * - Restore delete (L->R crimson, ~620ms): rebuild the row from the left, settling as the cross fades.
  * Under prefers-reduced-motion: reduce, suppresses spatial scale bounce while preserving the in-place veil/stroke/halftone wipe.
  */
 export function playTodoCardChoreography({
@@ -437,16 +443,17 @@ export function playTodoCardChoreography({
   onDone,
 }: TodoCardChoreographyOptions): () => void {
   const reduced = prefersReducedMotion();
-  const total =
-    direction === 'delete'
-      ? TODO_DELETE_MS
-      : direction === 'undo'
-        ? TODO_UNDO_MS
-        : TODO_COMPLETE_MS;
+  const total = {
+    complete: TODO_COMPLETE_MS,
+    undo: TODO_UNDO_MS,
+    delete: TODO_DELETE_MS,
+    'restore-delete': TODO_RESTORE_DELETE_MS,
+  }[direction];
   const padX = 14;
   const padY = 12;
-  const pathLen = pathEl.getTotalLength();
-  pathEl.style.strokeDasharray = `${pathLen}`;
+  const usesCheck = direction === 'complete' || direction === 'undo';
+  const pathLen = usesCheck ? pathEl.getTotalLength() : 0;
+  if (usesCheck) pathEl.style.strokeDasharray = `${pathLen}`;
   veilEl.dataset.tone = direction;
 
   let rafId = 0;
@@ -470,8 +477,16 @@ export function playTodoCardChoreography({
     ctx?.clearRect(0, 0, canvasEl.width, canvasEl.height);
   };
 
-  if (direction === 'undo') {
+  const restoring = direction === 'undo' || direction === 'restore-delete';
+  if (restoring) {
     surfaceEl.style.opacity = '0';
+  }
+  if (direction === 'restore-delete') {
+    cardEl.style.borderColor = 'transparent';
+    cardEl.style.background = 'transparent';
+    cardEl.style.boxShadow = 'none';
+    surfaceEl.style.background = 'var(--surface-card)';
+    surfaceEl.style.boxShadow = 'inset 0 0 0 1px var(--border-card)';
   }
 
   const step = (now: number) => {
@@ -483,7 +498,24 @@ export function playTodoCardChoreography({
     const ctx = sizeCanvas(canvasEl, w, h, padX, padY);
     const mode = detectThemeMode();
 
-    if (direction === 'delete') {
+    if (direction === 'restore-delete') {
+      const sweepU = clamp01(ms / 420);
+      const frontX = -28 + easeSwipe(sweepU) * (w + 86);
+      const fade = easeInOutQuad(clamp01((ms - 345) / 260));
+      veilEl.style.opacity = (1 - fade).toFixed(3);
+      if (reduced) {
+        cardEl.style.transform = 'none';
+        checkStageEl.style.transform = 'none';
+      } else {
+        const settle = 1 - easeOutCubic(clamp01(ms / 510));
+        cardEl.style.transform = `translate3d(${(-7 * settle).toFixed(2)}px, 0, 0) scale(${(1 - 0.018 * settle).toFixed(4)})`;
+        checkStageEl.style.transform = `scale(${(1 - 0.4 * fade).toFixed(4)})`;
+      }
+      setSurfaceMask(surfaceEl, frontX, w, sweepU, direction, 'materialize');
+      if (ctx) {
+        drawHalftoneWave(ctx, w, h, padX, padY, frontX, sweepU, mode, direction, ms / 1000, 44, 18);
+      }
+    } else if (direction === 'delete') {
       const veilIn = easeOutCubic(clamp01(ms / 115));
       veilEl.style.opacity = veilIn.toFixed(3);
       sparkEl.style.opacity = '0';
@@ -605,7 +637,7 @@ export function playTodoCardChoreography({
     if (ms < total) {
       rafId = requestAnimationFrame(step);
     } else {
-      if (direction === 'undo') {
+      if (restoring) {
         resetVisuals();
       } else {
         const clearCtx = canvasEl.getContext('2d');

@@ -5,6 +5,7 @@ import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialo
 import { api } from '../api';
 import { clientGuide, t3SetupPrompt, VERIFY_PROMPT } from './clientGuides';
 import { CATEGORIES, CATEGORY_LABELS, clientCatalog, productKey } from './clientCatalog';
+import clientIcons from './clientIcons.json';
 import type { CategoryFilter, ClientRow } from './clientCatalog';
 import { applyTheme } from '../main';
 import {
@@ -39,8 +40,20 @@ type ClientsTab = 'scan' | 'manual';
 type ManualGuideTarget = 'client' | 'generic' | 'skill';
 const SCAN_HINT = '写入前自动备份原配置 · 打开开关即接入';
 
-const MONO_DARK_ICONS = new Set(['cursor', 'openai', 'kimi', 'opencode', 'cline']);
-const FRAMED_DARK_ICONS = new Set(['t3code', 'pi', 'kilocode']);
+const icons: Record<string, { file: string; backplate?: boolean }> = clientIcons;
+
+function ClientLogo({ iconKey }: { iconKey?: string }) {
+  const icon = iconKey && icons[iconKey];
+  if (!icon) return null;
+  return (
+    <img
+      className="client-logo"
+      data-backplate={icon.backplate || undefined}
+      src={`/assets/third-party/${icon.file}`}
+      alt=""
+    />
+  );
+}
 
 function compactPath(full: string | undefined): string {
   if (!full) return '本地 SQLite 目录';
@@ -611,13 +624,7 @@ export function WizardView() {
           }}
         >
           <div className="client-item-left">
-            <img
-              className="client-logo"
-              data-mono-dark={MONO_DARK_ICONS.has(c.iconKey) ? 'true' : undefined}
-              data-framed-dark={FRAMED_DARK_ICONS.has(c.iconKey) ? 'true' : undefined}
-              src={`/assets/third-party/${c.iconKey}.svg`}
-              alt=""
-            />
+            <ClientLogo iconKey={c.iconKey} />
             <span className="client-name">{c.name}</span>
             {c.hint && <span className="client-hint-inline" title={c.hint}>{c.hint}</span>}
           </div>
@@ -1026,17 +1033,7 @@ export function WizardView() {
                             {filteredManual.map((c) => (
                               <div className="manual-row" key={c.id} title={c.tooltip}>
                                 <div className="manual-row-left">
-                                  <img
-                                    className="client-logo"
-                                    data-mono-dark={
-                                      MONO_DARK_ICONS.has(c.iconKey) ? 'true' : undefined
-                                    }
-                                    data-framed-dark={
-                                      FRAMED_DARK_ICONS.has(c.iconKey) ? 'true' : undefined
-                                    }
-                                    src={`/assets/third-party/${c.iconKey}.svg`}
-                                    alt=""
-                                  />
+                                  <ClientLogo iconKey={c.iconKey} />
                                   <span className="client-name">{c.name}</span>
                                   <span className="client-hint-inline">
                                     {c.statusDetail || '在客户端内添加'}
@@ -1082,12 +1079,7 @@ export function WizardView() {
                             title={`${c.name}（未检测到此产品，点击查看手动配置）`}
                             onClick={() => openGuide(c.guideKey)}
                           >
-                            <img
-                              data-mono-dark={MONO_DARK_ICONS.has(c.iconKey) ? 'true' : undefined}
-                              data-framed-dark={FRAMED_DARK_ICONS.has(c.iconKey) ? 'true' : undefined}
-                              src={`/assets/third-party/${c.iconKey}.svg`}
-                              alt=""
-                            />
+                            <ClientLogo iconKey={c.iconKey} />
                             <span>{c.name}</span>
                           </button>
                         ))}
@@ -1104,13 +1096,8 @@ export function WizardView() {
               <div className="guide-switcher" role="group" aria-label="选择手动接入方式">
                 <div className={`guide-pill guide-client ${guideTarget === 'client' ? 'active' : ''}`}>
                   <button type="button" aria-pressed={guideTarget === 'client'} onClick={() => setGuideTarget('client')}>
-                    <img
-                      src={`/assets/third-party/${selectedClient?.iconKey || 't3code'}.svg`}
-                      data-framed-dark={FRAMED_DARK_ICONS.has(selectedClient?.iconKey || 't3code') || undefined}
-                      data-mono-dark={MONO_DARK_ICONS.has(selectedClient?.iconKey || '') || undefined}
-                      alt=""
-                    />
-                    <span>{guideName || 'T3 Code'}</span>
+                    <ClientLogo iconKey={selectedClient?.iconKey} />
+                    <span>{guideName || '选择工具'}</span>
                   </button>
                   <label>
                     <IconChevronRight size={12} />

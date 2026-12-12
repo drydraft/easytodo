@@ -371,7 +371,7 @@ fn build_targets(env: &ClientEnv) -> Vec<ClientTarget> {
     targets.push(ClientTarget {
         id: "claude",
         name: "Claude Code",
-        icon_key: "claude",
+        icon_key: "claude-code",
         products: Single(Cli),
         priority: 2,
         format: std_json.clone(),
@@ -1317,6 +1317,18 @@ mod tests {
             local_appdata_dir: root.join("local"),
             backups_dir: root.join("backups"),
             check_path_cli: false,
+        }
+    }
+
+    #[test]
+    fn every_client_has_a_bundled_icon() {
+        let root = tempdir().unwrap();
+        let icons: Value = serde_json::from_str(include_str!(
+            "../../../apps/desktop/src/views/clientIcons.json"
+        ))
+        .unwrap();
+        for target in build_targets(&isolated_env(root.path())) {
+            assert!(icons[target.icon_key]["file"].is_string(), "{}", target.id);
         }
     }
 

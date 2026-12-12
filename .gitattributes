@@ -1,0 +1,2 @@
+# Keep third-party icons byte-identical to the vendor originals.
+apps/desktop/public/assets/third-party/* -text

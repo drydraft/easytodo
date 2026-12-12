@@ -9,7 +9,7 @@
 零内置模型 · 零 API Key · 任务栏透明待办条 · 原生 MCP & Skill 双向联动
 
 [![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011-0A8155?style=flat-square&logo=windows&logoColor=white)](https://github.com/drydraft/easytodo/releases)
-[![Release](https://img.shields.io/badge/Version-v1.0.3-10B276?style=flat-square)](https://github.com/drydraft/easytodo/releases)
+[![Release](https://img.shields.io/badge/Version-v1.0.4-10B276?style=flat-square)](https://github.com/drydraft/easytodo/releases)
 [![Stack](https://img.shields.io/badge/Tauri%20v2-Rust%20%2B%20React-181B22?style=flat-square)](docs/ARCHITECTURE.md)
 [![MCP](https://img.shields.io/badge/MCP-29%20Integrations-10B276?style=flat-square)](docs/AI_INTEGRATION.md)
 [![License](https://img.shields.io/badge/License-MIT-4D5856?style=flat-square)](LICENSE)
@@ -87,7 +87,7 @@ T3 Code 是能接入 Codex、Claude Code 等多家智能体的桌面编排应用
 
 ### 1. 任务栏透明待办条
 
-Windows 10 经典任务栏会为待办条缩短任务按钮区，关闭时还原。Windows 11 原生任务栏按实际空隙显示，窗口增多时自动缩窄，放不下时暂时收起，空间恢复后重新显示。全屏、任务栏隐藏或竖置时也会收起。可随时从系统托盘或用快捷键打开待办面板。
+Windows 10 经典任务栏会为待办条缩短任务按钮区，关闭时还原。Windows 11 优先在托盘左侧显示，空间变小时自动缩窄。如果右侧放不下，会尝试移到居中的「开始」按钮左侧，右侧有空间后自动移回。没有足够的安全空隙、全屏、任务栏隐藏或竖置时暂时收起。可随时从系统托盘或用快捷键打开待办面板。
 
 | 操作 | 效果 |
 | :--- | :--- |
@@ -106,7 +106,7 @@ Windows 10 经典任务栏会为待办条缩短任务按钮区，关闭时还原
 - **会话高度锁定**：展开后锁定本次窗口高度；打勾、撤回、切筛选、弹出 4 秒悬浮 Undo 条或展开历史抽屉均原位覆层展示，按钮位置不跳动。
 - **拖拽排序与置顶**：卡片左侧提供 6 点拖拽手柄，支持指针拖拽（边缘自动滚屏、翡翠落点线、`Esc` 取消、FLIP 落位）与键盘排序（`Space` + `↑/↓`），顺序持久化至 SQLite `sort_order` 并同步任务栏，跨置顶边界自动衔接置顶态。
 - **极速新建与内联编辑**：顶部回车即建，输入 `#` 联想已有项目并继承当前筛选标签；点击卡片展开内联编辑（标题、备注与一键项目标签，带中文 IME 防误提交守卫）。
-- **三色 `6px` 点阵波**：**完成**（翡翠绿 L→R 擦除 + 自绘大勾）、**撤回**（琥珀暖金 R→L 反向聚拢）、**删除**（绯红珊瑚 R→L 拂散 + 4 秒悬浮撤销）。
+- **三色 `6px` 点阵波**。完成时绿色从左向右擦除，撤销完成时琥珀色从右向左聚拢。删除时红色从右向左拂散，撤销删除时红色从左向右重组。
 - **统一弹性滚动**：非线性阻尼滚轮 + 无箭头悬浮 `LinearScrollbar`，滚轮与拖轨共享 `tanh` 橡皮筋越界与临界阻尼回弹。
 
 <details>
