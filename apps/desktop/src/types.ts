@@ -83,18 +83,25 @@ export type IntegrationStatus =
   | 'not_installed'
   | 'error';
 
-export type ClientCategory = 'cli' | 'ide' | 'desktop';
+export type ClientCategory = 'desktop' | 'cli' | 'ide' | 'extension' | 'orchestrator';
+
+export interface ClientProduct {
+  name: string;
+  category: ClientCategory;
+  detected: boolean;
+}
 
 export interface DetectedClient {
   id: string;
   name: string;
   iconKey: string;
-  category: ClientCategory;
+  products: ClientProduct[];
   version: string | null;
   installed: boolean;
   connected: boolean;
   status: IntegrationStatus;
   statusDetail: string | null;
+  mcpSnippet: string | null;
   configPath: string | null;
   configPaths: string[];
   skillPath: string | null;

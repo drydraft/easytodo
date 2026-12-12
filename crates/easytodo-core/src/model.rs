@@ -262,6 +262,17 @@ pub enum ClientCategory {
     Cli,
     Ide,
     Desktop,
+    Extension,
+    Orchestrator,
+}
+
+/// One product that can use an integration's configuration.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClientProduct {
+    pub name: String,
+    pub category: ClientCategory,
+    pub detected: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -270,12 +281,15 @@ pub struct DetectedClient {
     pub id: String,
     pub name: String,
     pub icon_key: String,
-    pub category: ClientCategory,
+    /// A shared profile can be present without evidence for any specific product.
+    pub products: Vec<ClientProduct>,
     pub version: Option<String>,
     pub installed: bool,
     pub connected: bool,
     pub status: IntegrationStatus,
     pub status_detail: Option<String>,
+    /// Generated from the same format used for registration, never from the user's config.
+    pub mcp_snippet: Option<String>,
     pub config_path: Option<String>,
     pub config_paths: Vec<String>,
     pub skill_path: Option<String>,

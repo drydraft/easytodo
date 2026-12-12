@@ -3,6 +3,9 @@ import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { api } from '../api';
+import { clientGuide, t3SetupPrompt, VERIFY_PROMPT } from './clientGuides';
+import { CATEGORIES, CATEGORY_LABELS, clientCatalog, productKey } from './clientCatalog';
+import type { CategoryFilter, ClientRow } from './clientCatalog';
 import { applyTheme } from '../main';
 import {
   BrandMark,
@@ -25,7 +28,6 @@ import {
 } from '../components/Icons';
 import type {
   AppSettings,
-  ClientCategory,
   DataInfo,
   DetectedClient,
   UpdateInfo,
@@ -34,25 +36,11 @@ import type {
 
 type NavKey = 'clients' | 'general' | 'data';
 type ClientsTab = 'scan' | 'manual';
-type ManualGuideTarget = 't3code' | 'generic' | 'skill';
-type CategoryFilter = 'all' | ClientCategory;
+type ManualGuideTarget = 'client' | 'generic' | 'skill';
+const SCAN_HINT = '写入前自动备份原配置 · 打开开关即接入';
 
-const VERIFY_PROMPT = '帮我查一下 EasyTodo 里还有哪些未完成待办';
 const MONO_DARK_ICONS = new Set(['cursor', 'openai', 'kimi', 'opencode', 'cline']);
 const FRAMED_DARK_ICONS = new Set(['t3code', 'pi', 'kilocode']);
-
-const CATEGORY_LABELS: Record<ClientCategory, string> = {
-  cli: '终端 Agent',
-  ide: 'AI IDE',
-  desktop: '桌面端',
-};
-
-const MANUAL_SHORT_HINT: Record<string, string> = {
-  t3code: '在设置 → 工具中填入本地命令',
-  workbuddy: '在设置 → 连接器 / MCP 导入 JSON',
-  cherry_studio: '在设置 → MCP 服务器从 JSON 导入',
-  lingma: '在个人设置 → MCP 服务粘贴配置',
-};
 
 function compactPath(full: string | undefined): string {
   if (!full) return '本地 SQLite 目录';
@@ -81,7 +69,8 @@ function formatDisplayPath(full: string): string {
 export function WizardView() {
   const [nav, setNav] = useState<NavKey>('clients');
   const [clientsTab, setClientsTab] = useState<ClientsTab>('scan');
-  const [guideTarget, setGuideTarget] = useState<ManualGuideTarget>('t3code');
+  const [guideTarget, setGuideTarget] = useState<ManualGuideTarget>('client');
+  const [guideKey, setGuideKey] = useState('t3code');
   const [clients, setClients] = useState<DetectedClient[]>([]);
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -113,7 +102,7 @@ export function WizardView() {
   const [skillContent, setSkillContent] = useState('');
   const [recordingHotkey, setRecordingHotkey] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [footerMsg, setFooterMsg] = useState('写入前自动备份原配置 · 打开开关即接入');
+  const [footerMsg, setFooterMsg] = useState(SCAN_HINT);
   const [footerIsError, setFooterIsError] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
@@ -174,7 +163,7 @@ export function WizardView() {
         const list = await api.scanAiClients();
         setClients(list);
         if (!quiet) {
-          setStatus('写入前自动备份原配置 · 打开开关即接入');
+          setStatus(SCAN_HINT);
         }
       } catch (e) {
         setStatus(`扫描失败：${String(e)}`, true);
@@ -259,74 +248,18 @@ export function WizardView() {
     };
   }, [scan, handleCheckUpdate, setStatus]);
 
-  const installedClients = useMemo(() => clients.filter((c) => c.installed), [clients]);
-  const missingClients = useMemo(() => clients.filter((c) => !c.installed), [clients]);
-  const autoClients = useMemo(
-    () => installedClients.filter((c) => c.status !== 'manual'),
-    [installedClients],
-  );
-  const connectedClients = useMemo(
-    () => autoClients.filter((c) => c.connected),
-    [autoClients],
-  );
-  const pendingAutoClients = useMemo(
-    () => autoClients.filter((c) => !c.connected),
-    [autoClients],
-  );
-  const hasConnectedT3Harness = useMemo(
-    () => connectedClients.some((c) => ['claude', 'codex', 'antigravity'].includes(c.id)),
-    [connectedClients],
-  );
-
-  // Category counts over detected tools (only render non-empty categories)
-  const categoryCounts = useMemo(() => {
-    const counts: Record<ClientCategory, number> = { cli: 0, ide: 0, desktop: 0 };
-    for (const c of installedClients) {
-      counts[c.category] = (counts[c.category] || 0) + 1;
-    }
-    return counts;
-  }, [installedClients]);
-
-  const normalizedQuery = searchQuery.trim().toLowerCase();
-
-  const matchesFilter = useCallback(
-    (c: DetectedClient, applyCategory: boolean) => {
-      if (applyCategory && categoryFilter !== 'all' && c.category !== categoryFilter) {
-        return false;
-      }
-      if (!normalizedQuery) return true;
-      return (
-        c.name.toLowerCase().includes(normalizedQuery) ||
-        c.id.toLowerCase().includes(normalizedQuery) ||
-        CATEGORY_LABELS[c.category].toLowerCase().includes(normalizedQuery)
-      );
-    },
-    [categoryFilter, normalizedQuery],
-  );
-
-  const filteredConnected = useMemo(
-    () => connectedClients.filter((c) => matchesFilter(c, true)),
-    [connectedClients, matchesFilter],
-  );
-
-  const filteredReady = useMemo(() => {
-    const rank = (s: DetectedClient['status']) =>
-      s === 'error' ? 0 : s === 'update_needed' ? 1 : 2;
-    return pendingAutoClients
-      .filter((c) => matchesFilter(c, true))
-      .sort((a, b) => rank(a.status) - rank(b.status));
-  }, [pendingAutoClients, matchesFilter]);
-
-  const filteredManual = useMemo(
-    () =>
-      installedClients.filter((c) => c.status === 'manual' && matchesFilter(c, true)),
-    [installedClients, matchesFilter],
-  );
-
-  const filteredMissing = useMemo(
-    () => missingClients.filter((c) => matchesFilter(c, categoryFilter !== 'all' && !normalizedQuery)),
-    [missingClients, matchesFilter, categoryFilter, normalizedQuery],
-  );
+  const autoClients = clients.filter((c) => c.installed && c.status !== 'manual');
+  const connectedClients = autoClients.filter((c) => c.connected);
+  const normalizedQuery = searchQuery.trim();
+  const {
+    counts: categoryCounts,
+    connected: filteredConnected,
+    ready: filteredReady,
+    manual: filteredManual,
+    missing: filteredMissing,
+    batch: batchTargets,
+  } = useMemo(() => clientCatalog(clients, categoryFilter, normalizedQuery),
+    [clients, categoryFilter, normalizedQuery]);
 
   const visibleAutoList = useMemo(
     () => [...filteredConnected, ...filteredReady],
@@ -343,11 +276,11 @@ export function WizardView() {
   }, []);
 
   const handleToggleClient = useCallback(
-    async (c: DetectedClient) => {
+    async (c: DetectedClient, removeOnly = false) => {
       if (busyIds.has(c.id) || batchBusy) return;
       setBusyIds((prev) => new Set(prev).add(c.id));
       try {
-        if (c.connected) {
+        if (c.connected || removeOnly) {
           const res = await api.unregisterAiClient(c.id);
           await scan(true);
           setJustToggledIds((prev) => {
@@ -377,11 +310,10 @@ export function WizardView() {
   );
 
   const handleConnectAll = useCallback(async () => {
-    const targets = pendingAutoClients.filter((c) => c.status !== 'error');
-    if (targets.length === 0 || batchBusy) return;
+    if (batchTargets.length === 0 || batchBusy || busyIds.size) return;
     setBatchBusy(true);
     try {
-      const results = await api.registerAiClientsBatch(targets.map((c) => c.id));
+      const results = await api.registerAiClientsBatch(batchTargets.map((c) => c.id));
       const okIds = results.filter((r) => r.ok).map((r) => r.clientId);
       const failCount = results.length - okIds.length;
       await scan(true);
@@ -394,10 +326,12 @@ export function WizardView() {
           : `已一键接入 ${okIds.length} 个工具并自动备份，重启客户端生效`,
         failCount > 0,
       );
+    } catch (e) {
+      setStatus(String(e), true);
     } finally {
       setBatchBusy(false);
     }
-  }, [pendingAutoClients, batchBusy, scan, markJustToggled, setStatus]);
+  }, [batchTargets, batchBusy, busyIds, scan, markJustToggled, setStatus]);
 
   const handleOpenConfigDir = useCallback(
     async (c: DetectedClient) => {
@@ -564,10 +498,48 @@ export function WizardView() {
     }
   };
 
-  const openGuide = (target: ManualGuideTarget) => {
-    setGuideTarget(target);
+  const openGuide = (id: string) => {
+    setGuideTarget('client');
+    setGuideKey(id);
     setClientsTab('manual');
   };
+
+  const [guideClientId, guideCategory] = guideKey.split(':');
+  const selectedClient = clients.find((c) => c.id === guideClientId);
+  const guideProduct = selectedClient?.products.find((p) => p.category === guideCategory)
+    ?? selectedClient?.products.find((p) => p.detected)
+    ?? selectedClient?.products[0];
+  const guideName = guideProduct?.name ?? selectedClient?.name;
+  const generic = guideTarget === 'generic';
+  const guide = generic
+    ? {
+        open: '仅适用于支持本地命令及 mcpServers 格式的客户端',
+        verify: '保存后重启客户端，在支持工具调用的对话中验证',
+        save: '合并下方 JSON，保留其他服务器和配置',
+      }
+    : selectedClient && clientGuide(selectedClient, guideProduct?.category);
+  const snippet = generic ? manualJson : selectedClient?.mcpSnippet;
+  const snippetFormat = !generic && guideClientId === 'codex' ? 'TOML' : 'JSON';
+  const setupRequest = t3SetupPrompt(dataInfo?.mcpExePath || '');
+
+  const copyButton = (value: string | null | undefined, key: string, label: string, primary = false) => (
+    <button
+      type="button"
+      className={primary ? 'btn btn-brand btn-sm' : 'btn btn-sm'}
+      disabled={!value}
+      onClick={() => value && copyText(value, key, '已' + label)}
+    >
+      {copiedKey === key ? <IconCheck size={11} /> : <IconCopy size={11} />}
+      {copiedKey === key ? '已复制' : label}
+    </button>
+  );
+
+  const verifyPrompt = (
+    <div className="prompt-bar">
+      <span className="prompt-text">{VERIFY_PROMPT}</span>
+      {copyButton(VERIFY_PROMPT, 'verify', '复制话术')}
+    </div>
+  );
 
   const handleExportSkill = async () => {
     const dest = await saveDialog({
@@ -618,7 +590,7 @@ export function WizardView() {
   const pageTitle =
     nav === 'clients' ? 'AI 工具接入' : nav === 'general' ? '偏好设置' : '数据与备份';
 
-  const renderAutoRow = (c: DetectedClient) => {
+  const renderAutoRow = (c: ClientRow) => {
     const isExpanded = expandedIds.has(c.id);
     const isFocused = focusedId === c.id;
     const isRowBusy = busyIds.has(c.id) || batchBusy;
@@ -647,6 +619,7 @@ export function WizardView() {
               alt=""
             />
             <span className="client-name">{c.name}</span>
+            {c.hint && <span className="client-hint-inline" title={c.hint}>{c.hint}</span>}
           </div>
 
           <div className="client-item-right">
@@ -694,6 +667,12 @@ export function WizardView() {
 
         {isExpanded && (
           <div className="client-inspector">
+            <div className="insp-line">
+              <span className="insp-key">接入</span>
+              <button className="insp-link" type="button" onClick={() => openGuide(c.guideKey)}>
+                查看 {c.name} 配置引导
+              </button>
+            </div>
             {cfgList.map((p, idx) => (
               <div className="insp-line" key={p}>
                 <span className="insp-key">{idx === 0 ? '配置' : ''}</span>
@@ -754,16 +733,11 @@ export function WizardView() {
     );
   };
 
-  const connectablePendingCount = useMemo(
-    () => pendingAutoClients.filter((c) => c.status !== 'error').length,
-    [pendingAutoClients],
-  );
-
   const hasAnyVisibleResult =
     filteredConnected.length > 0 ||
     filteredReady.length > 0 ||
     filteredManual.length > 0 ||
-    (normalizedQuery.length > 0 && filteredMissing.length > 0);
+    filteredMissing.length > 0;
 
   return (
     <div className="prefs-shell" role="dialog" aria-label="EasyTodo 设置中心">
@@ -773,7 +747,7 @@ export function WizardView() {
             <BrandMark size={18} />
           </span>
           <span className="prefs-brand-name">EasyTodo</span>
-          <span className="prefs-ver">{dataInfo?.appVersion || '1.0.2'}</span>
+          <span className="prefs-ver">{dataInfo?.appVersion}</span>
         </div>
 
         <nav className="prefs-nav" aria-label="设置导航">
@@ -954,15 +928,15 @@ export function WizardView() {
                     )}
                   </div>
 
-                  {connectablePendingCount > 0 && (
+                  {batchTargets.length > 0 && (
                     <button
                       className="clients-batch-btn"
                       type="button"
-                      disabled={batchBusy}
+                      disabled={batchBusy || busyIds.size > 0}
                       onClick={handleConnectAll}
                     >
-                      <span>{batchBusy ? '写入中…' : '全部开启'}</span>
-                      {!batchBusy && <span className="cnt">{connectablePendingCount}</span>}
+                      <span>{batchBusy ? '写入中…' : categoryFilter === 'all' && !normalizedQuery ? '全部开启' : '开启当前项'}</span>
+                      {!batchBusy && <span className="cnt">{batchTargets.length}</span>}
                     </button>
                   )}
 
@@ -978,7 +952,7 @@ export function WizardView() {
                   </button>
                 </div>
 
-                {installedClients.length > 0 && (
+                {clients.length > 0 && (
                   <div className="clients-chips" role="tablist" aria-label="按类别筛选">
                     <button
                       className={`clients-chip ${categoryFilter === 'all' ? 'active' : ''}`}
@@ -988,10 +962,9 @@ export function WizardView() {
                       onClick={() => setCategoryFilter('all')}
                     >
                       <span>全部</span>
-                      <span className="cnt">{installedClients.length}</span>
+                      <span className="cnt">{categoryCounts.all}</span>
                     </button>
-                    {(['cli', 'ide', 'desktop'] as const).map((cat) =>
-                      categoryCounts[cat] > 0 ? (
+                    {CATEGORIES.map((cat) => (
                         <button
                           key={cat}
                           className={`clients-chip ${categoryFilter === cat ? 'active' : ''}`}
@@ -1003,8 +976,7 @@ export function WizardView() {
                           <span>{CATEGORY_LABELS[cat]}</span>
                           <span className="cnt">{categoryCounts[cat]}</span>
                         </button>
-                      ) : null,
-                    )}
+                    ))}
                   </div>
                 )}
               </div>
@@ -1067,13 +1039,13 @@ export function WizardView() {
                                   />
                                   <span className="client-name">{c.name}</span>
                                   <span className="client-hint-inline">
-                                    {MANUAL_SHORT_HINT[c.id] || c.statusDetail || '在客户端内添加'}
+                                    {c.statusDetail || '在客户端内添加'}
                                   </span>
                                 </div>
                                 <button
                                   className="btn btn-sm"
                                   type="button"
-                                  onClick={() => openGuide(c.id === 't3code' ? 't3code' : 'generic')}
+                                  onClick={() => openGuide(c.guideKey)}
                                 >
                                   配置引导
                                   <IconArrowRight size={11} />
@@ -1089,9 +1061,9 @@ export function WizardView() {
                   {filteredMissing.length > 0 && (
                     <details
                       className="missing-disclosure"
-                      open={normalizedQuery.length > 0 || missingOpen}
+                      open={normalizedQuery.length > 0 || categoryCounts[categoryFilter] === 0 || missingOpen}
                       onToggle={(e) => {
-                        if (!normalizedQuery) {
+                        if (!normalizedQuery && categoryCounts[categoryFilter] > 0) {
                           setMissingOpen(e.currentTarget.open);
                         }
                       }}
@@ -1107,8 +1079,8 @@ export function WizardView() {
                             key={c.id}
                             className="missing-pill"
                             type="button"
-                            title={`${c.name}（未检测到本地目录，点击查看手动配置）`}
-                            onClick={() => openGuide(c.id === 't3code' ? 't3code' : 'generic')}
+                            title={`${c.name}（未检测到此产品，点击查看手动配置）`}
+                            onClick={() => openGuide(c.guideKey)}
                           >
                             <img
                               data-mono-dark={MONO_DARK_ICONS.has(c.iconKey) ? 'true' : undefined}
@@ -1129,26 +1101,40 @@ export function WizardView() {
 
           {nav === 'clients' && clientsTab === 'manual' && (
             <div className="guide-wrap">
-              <div className="guide-switcher" role="tablist" aria-label="选择手动接入方式">
+              <div className="guide-switcher" role="group" aria-label="选择手动接入方式">
+                <div className={`guide-pill guide-client ${guideTarget === 'client' ? 'active' : ''}`}>
+                  <button type="button" aria-pressed={guideTarget === 'client'} onClick={() => setGuideTarget('client')}>
+                    <img
+                      src={`/assets/third-party/${selectedClient?.iconKey || 't3code'}.svg`}
+                      data-framed-dark={FRAMED_DARK_ICONS.has(selectedClient?.iconKey || 't3code') || undefined}
+                      data-mono-dark={MONO_DARK_ICONS.has(selectedClient?.iconKey || '') || undefined}
+                      alt=""
+                    />
+                    <span>{guideName || 'T3 Code'}</span>
+                  </button>
+                  <label>
+                    <IconChevronRight size={12} />
+                    <select
+                      aria-label="切换客户端引导"
+                      value={selectedClient ? productKey(selectedClient, guideProduct) : ''}
+                      onChange={(e) => openGuide(e.target.value)}
+                      onClick={() => setGuideTarget('client')}
+                    >
+                      {CATEGORIES.map((category) => (
+                        <optgroup key={category} label={CATEGORY_LABELS[category]}>
+                          {clients.map((client) => {
+                            const p = client.products.find((item) => item.category === category);
+                            return p && <option key={client.id} value={productKey(client, p)}>{p.name}</option>;
+                          })}
+                        </optgroup>
+                      ))}
+                    </select>
+                  </label>
+                </div>
                 <button
-                  className={`guide-pill ${guideTarget === 't3code' ? 'active' : ''}`}
+                  className={`guide-pill ${generic ? 'active' : ''}`}
                   type="button"
-                  role="tab"
-                  aria-selected={guideTarget === 't3code'}
-                  onClick={() => setGuideTarget('t3code')}
-                >
-                  <img
-                    src="/assets/third-party/t3code.svg"
-                    alt=""
-                    data-framed-dark="true"
-                  />
-                  <span>T3 Code</span>
-                </button>
-                <button
-                  className={`guide-pill ${guideTarget === 'generic' ? 'active' : ''}`}
-                  type="button"
-                  role="tab"
-                  aria-selected={guideTarget === 'generic'}
+                  aria-pressed={generic}
                   onClick={() => setGuideTarget('generic')}
                 >
                   <IconTerminal size={13} />
@@ -1157,8 +1143,7 @@ export function WizardView() {
                 <button
                   className={`guide-pill ${guideTarget === 'skill' ? 'active' : ''}`}
                   type="button"
-                  role="tab"
-                  aria-selected={guideTarget === 'skill'}
+                  aria-pressed={guideTarget === 'skill'}
                   onClick={() => setGuideTarget('skill')}
                 >
                   <IconBook size={13} />
@@ -1166,94 +1151,50 @@ export function WizardView() {
                 </button>
               </div>
 
-              {guideTarget === 't3code' && (
+              {guideTarget === 'client' && guideClientId === 't3code' && (
                 <>
-                  {hasConnectedT3Harness && (
-                    <div className="guide-shortcut-tip">
-                      快捷方式：你已自动接入 Codex / Claude Code，可在 T3 Code 的{' '}
-                      <strong>Settings → Tools → Found in your agents</strong> 中直接点{' '}
-                      <strong>Add</strong> 一键导入，无需手动填表。
-                    </div>
-                  )}
-
+                  <div className="guide-shortcut-tip">
+                    T3 Code 是多智能体桌面应用，可接入 Codex、Claude Code 等智能体。请选择运行 EasyTodo 的本机环境，用实际要用的智能体验证。
+                  </div>
                   <div className="guide-steps">
                     <div className="guide-step">
                       <span className="step-num">1</span>
                       <div className="step-body">
-                        <div className="step-title">打开 T3 Code 工具配置入口</div>
-                        <div className="step-path">
-                          <span className="step-kbd">Settings</span>
-                          <span>→</span>
-                          <span className="step-kbd">Tools</span>
-                          <span>→</span>
-                          <span className="step-kbd">Add MCP Server</span>
-                        </div>
+                        <div className="step-title">先在 T3 Code 中查询一次，能调用工具就已接入</div>
+                        {verifyPrompt}
                       </div>
                     </div>
-
                     <div className="guide-step">
                       <span className="step-num">2</span>
                       <div className="step-body">
-                        <div className="step-title">按下方对照表逐项复制填入并保存</div>
+                        <div className="step-title">若工具不可用，复制接入请求发给本机智能体</div>
                         <div className="kv-card">
                           <div className="kv-row">
-                            <span className="kv-key">Name</span>
-                            <span className="kv-val">easytodo</span>
-                            <button
-                              className="btn btn-sm"
-                              type="button"
-                              onClick={() => copyText('easytodo', 'name', '已复制名称 easytodo')}
-                            >
-                              {copiedKey === 'name' ? <IconCheck size={11} /> : <IconCopy size={11} />}
-                              {copiedKey === 'name' ? '已复制' : '复制'}
-                            </button>
+                            <span className="kv-key">环境级 MCP</span>
+                            <span className="kv-val">easytodo · stdio · 无参数</span>
+                            {copyButton(setupRequest, 't3-add', '复制接入请求', true)}
                           </div>
                           <div className="kv-row">
-                            <span className="kv-key">Transport</span>
-                            <span className="kv-tag">stdio</span>
-                            <span className="step-desc">下拉选择</span>
+                            <span className="kv-key">本机命令</span>
+                            <span className="kv-val" title={dataInfo?.mcpExePath}>{dataInfo?.mcpExePath || '读取中…'}</span>
+                            {copyButton(dataInfo?.mcpExePath, 't3-path', '复制路径')}
                           </div>
-                          <div className="kv-row">
-                            <span className="kv-key">Command</span>
-                            <span className="kv-val" title={dataInfo?.mcpExePath || ''}>
-                              {dataInfo?.mcpExePath || '读取中…'}
-                            </span>
-                            <button
-                              className="btn btn-brand btn-sm"
-                              type="button"
-                              disabled={!dataInfo}
-                              onClick={() =>
-                                dataInfo &&
-                                copyText(dataInfo.mcpExePath, 'cmd', '已复制 MCP 命令路径')
-                              }
-                            >
-                              {copiedKey === 'cmd' ? <IconCheck size={11} /> : <IconCopy size={11} />}
-                              {copiedKey === 'cmd' ? '已复制' : '复制路径'}
-                            </button>
-                          </div>
-                          <div className="kv-row">
-                            <span className="kv-key">Args</span>
-                            <span className="kv-val muted">保持留空即可</span>
-                            <span />
-                          </div>
+                        </div>
+                        <details className="step-desc guide-preview">
+                          <summary>查看接入请求</summary>
+                          {setupRequest || '等待获取本机 MCP 路径'}
+                        </details>
+                        <div className="step-desc">
+                          若当前版本不支持管理 MCP，在「本机工具」中接入实际使用的智能体，例如 Codex 或 Claude Code。确认 T3 使用同一份本机配置。
                         </div>
                       </div>
                     </div>
-
                     <div className="guide-step">
                       <span className="step-num">3</span>
                       <div className="step-body">
-                        <div className="step-title">新开 T3 Code 会话并发送测试句验证</div>
-                        <div className="prompt-bar">
-                          <span className="prompt-text">“{VERIFY_PROMPT}”</span>
-                          <button
-                            className="btn btn-sm"
-                            type="button"
-                            onClick={() => copyText(VERIFY_PROMPT, 'verify', '已复制验证话术')}
-                          >
-                            {copiedKey === 'verify' ? <IconCheck size={11} /> : <IconCopy size={11} />}
-                            {copiedKey === 'verify' ? '已复制' : '复制话术'}
-                          </button>
+                        <div className="step-title">用同一智能体新开会话，重复第 1 步</div>
+                        <div className="step-desc">
+                          项目可单独禁用服务。切换智能体后需重新验证，Pi 等智能体需单独配置。
                         </div>
                       </div>
                     </div>
@@ -1261,54 +1202,60 @@ export function WizardView() {
                 </>
               )}
 
-              {guideTarget === 'generic' && (
+              {guideTarget !== 'skill' && guide && (
                 <div className="guide-steps">
                   <div className="guide-step">
                     <span className="step-num">1</span>
                     <div className="step-body">
-                      <div className="step-title">打开目标 AI 客户端的 MCP 配置</div>
-                      <div className="step-desc">
-                        适用于 WorkBuddy、Cherry Studio、通义灵码或自定义路径的任意 stdio MCP 客户端。
-                      </div>
+                      <div className="step-title">{guide.open}</div>
+                      {!generic && selectedClient && selectedClient.products.length > 1 && (
+                        <div className="step-desc">
+                          {selectedClient.id === 'trae'
+                            ? '一键接入会同步下方所有路径。手动接入时，可只修改目标版本。'
+                            : selectedClient.products.map((p) => p.name).join('、') + ' 共用此用户配置。'}
+                        </div>
+                      )}
+                      {!generic && selectedClient?.id === 'comate' && selectedClient.configPath && (
+                        <div className="prompt-bar">
+                          <span className="prompt-text" title={selectedClient.configPath}>
+                            旧版用户级配置 · {formatDisplayPath(selectedClient.configPath)}
+                          </span>
+                          <button
+                            className="btn btn-sm"
+                            type="button"
+                            disabled={busyIds.has('comate') || batchBusy}
+                            onClick={() => handleToggleClient(selectedClient, true)}
+                          >
+                            备份并移除旧项
+                          </button>
+                        </div>
+                      )}
+                      {!generic && selectedClient?.id !== 'comate' && selectedClient?.configPaths.map((path) => (
+                        <div className="prompt-bar" key={path}>
+                          <span className="prompt-text" title={path}>{formatDisplayPath(path)}</span>
+                          {copyButton(path, path, '复制路径')}
+                        </div>
+                      ))}
                     </div>
                   </div>
-
                   <div className="guide-step">
                     <span className="step-num">2</span>
                     <div className="step-body">
-                      <div className="step-title">复制下方标准 JSON 配置并合并保存</div>
+                      <div className="step-title">{guide.save || '合并下方 JSON，保留其他服务器和配置'}</div>
                       <div className="code-card">
                         <div className="code-card-head">
-                          <span>mcpServers.easytodo（stdio）</span>
-                          <button
-                            className="btn btn-brand btn-sm"
-                            type="button"
-                            onClick={() => copyText(manualJson, 'json', '已复制标准 MCP JSON')}
-                          >
-                            {copiedKey === 'json' ? <IconCheck size={11} /> : <IconCopy size={11} />}
-                            {copiedKey === 'json' ? '已复制' : '复制 JSON'}
-                          </button>
+                          <span>{generic ? 'mcpServers' : guideName} · stdio</span>
+                          {copyButton(snippet, generic ? 'generic' : guideClientId, '复制 ' + snippetFormat, true)}
                         </div>
-                        <pre>{manualJson}</pre>
+                        <pre>{snippet || '正在读取配置…'}</pre>
                       </div>
                     </div>
                   </div>
-
                   <div className="guide-step">
                     <span className="step-num">3</span>
                     <div className="step-body">
-                      <div className="step-title">重启客户端或新开对话测试连接</div>
-                      <div className="prompt-bar">
-                        <span className="prompt-text">“{VERIFY_PROMPT}”</span>
-                        <button
-                          className="btn btn-sm"
-                          type="button"
-                          onClick={() => copyText(VERIFY_PROMPT, 'verify2', '已复制验证话术')}
-                        >
-                          {copiedKey === 'verify2' ? <IconCheck size={11} /> : <IconCopy size={11} />}
-                          {copiedKey === 'verify2' ? '已复制' : '复制话术'}
-                        </button>
-                      </div>
+                      <div className="step-title">{guide.verify}</div>
+                      {verifyPrompt}
                     </div>
                   </div>
                 </div>
@@ -1319,7 +1266,7 @@ export function WizardView() {
                   <div>
                     <div className="setting-label">EasyTodo 配套行为规范（可选增强）</div>
                     <div className="step-desc" style={{ marginTop: 4 }}>
-                      仅配置 MCP 即可正常读写待办；额外安装 Skill 后，AI 会严格遵守以下协作习惯：
+                      MCP 负责读写待办。支持 Skill 的智能体可读取这份协作说明。
                     </div>
                   </div>
                   <div className="skill-bullets">
@@ -1358,7 +1305,7 @@ export function WizardView() {
                     </button>
                   </div>
                   <div className="step-desc">
-                    注：通过「本机工具」打开开关接入的 Claude Code、Pi Agent、Codex CLI、Trae / Trae CN、Kilo Code 等已自动同步此 Skill，无需手动导出。
+                    在「本机工具」中展开客户端可查看 Skill 安装路径。通过 T3 Code 添加环境级 MCP 时，请按实际智能体的要求单独安装 Skill。
                   </div>
                 </div>
               )}
@@ -1448,7 +1395,7 @@ export function WizardView() {
               <div className="setting-row">
                 <div className="setting-text">
                   <div className="setting-label">任务栏待办条</div>
-                  <div className="setting-desc">托盘左侧常显，拖拽左边缘调宽、悬停滚播长文本</div>
+                  <div className="setting-desc">Win10 经典任务栏预留宽度，Win11 空间不足时缩窄或收起</div>
                 </div>
                 <div className="setting-actions">
                   {settings.taskbarStripEnabled && settings.taskbarStripWidth !== 188 && (
@@ -1578,7 +1525,11 @@ export function WizardView() {
         <footer className="prefs-footer">
           <span className="prefs-footer-status">
             <span className={`status-dot ${footerIsError ? 'err' : 'brand'}`} />
-            <span>{footerMsg}</span>
+            <span>
+              {nav === 'clients' && clientsTab === 'manual' && footerMsg === SCAN_HINT
+                ? '手动引导不会写入配置 · 修改前请先备份'
+                : footerMsg}
+            </span>
           </span>
           {nav === 'clients' && clientsTab === 'scan' && (
             <span className="prefs-footer-kbd">Space 开关 · Enter 详情</span>

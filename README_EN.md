@@ -9,9 +9,9 @@
 Zero built-in models · Zero API keys · Transparent taskbar strip · Native MCP & Skill
 
 [![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011-0A8155?style=flat-square&logo=windows&logoColor=white)](https://github.com/drydraft/easytodo/releases)
-[![Release](https://img.shields.io/badge/Version-v1.0.2-10B276?style=flat-square)](https://github.com/drydraft/easytodo/releases)
+[![Release](https://img.shields.io/badge/Version-v1.0.3-10B276?style=flat-square)](https://github.com/drydraft/easytodo/releases)
 [![Stack](https://img.shields.io/badge/Tauri%20v2-Rust%20%2B%20React-181B22?style=flat-square)](docs/ARCHITECTURE.md)
-[![MCP](https://img.shields.io/badge/MCP-29%20Clients-10B276?style=flat-square)](docs/AI_INTEGRATION.md)
+[![MCP](https://img.shields.io/badge/MCP-29%20Integrations-10B276?style=flat-square)](docs/AI_INTEGRATION.md)
 [![License](https://img.shields.io/badge/License-MIT-4D5856?style=flat-square)](LICENSE)
 
 [简体中文](README.md) · **English**
@@ -50,26 +50,32 @@ Download and run `EasyTodo_*_x64-setup.exe` from [GitHub Releases](https://githu
 
 First launch opens **AI Integrations** (reopen anytime from the tray menu or popover gear icon):
 
-- **Auto-detects 29 popular AI clients**: Filter by category or press `/` to search;
-- **Toggle to connect**: Backs up existing configs to `%AppData%\EasyTodo\backups\`, merges MCP cleanly, and installs `SKILL.md` (supports **Enable All** and clean one-click removal);
-- **Restart the client or start a new session** to activate.
+- **Scan for 29 integrations.** Press `/` to search or filter by desktop app, terminal agent, IDE or editor, IDE extension, or multi-agent orchestrator.
+- **Automatic setup** backs up existing configuration, merges the MCP entry and installs `SKILL.md` where supported.
+- **Manual guides** show where to configure each client, what to copy and how to check the connection. Merge only the `easytodo` entry into an existing configuration.
 
 <details>
-<summary>29 Supported AI Clients</summary>
+<summary>Supported tools by product type</summary>
 
 | Category | One-Click Toggle (MCP + Skill / MCP) | Guided In-App Setup |
 | :--- | :--- | :--- |
-| **Terminal Agents** | Claude Code, Codex CLI, Pi Agent, Antigravity (Standalone), Gemini CLI, OpenCode, Qwen Code CLI, Kimi Code CLI, iFlow CLI, GitHub Copilot CLI, Factory Droid CLI, Amp | — |
-| **AI IDEs** | Cursor, Trae / Trae CN, Qoder, CodeBuddy, Windsurf, Kiro, VS Code, Cline, Roo Code, Kilo Code, Zed, Baidu Comate | Tongyi Lingma |
-| **Desktop / Orchestrators** | Claude Desktop | T3 Code, WorkBuddy, Cherry Studio |
+| **Desktop apps** | Codex app, Antigravity App, Claude Desktop, OpenCode, Qoder, TRAE SOLO CN | WorkBuddy, Cherry Studio |
+| **Terminal agents** | Claude Code, Codex CLI, Antigravity CLI, Pi Agent, Gemini CLI, OpenCode, Qoder CLI, Kilo CLI, Qwen Code CLI, Kimi Code CLI, iFlow CLI, GitHub Copilot CLI, Factory Droid CLI, Amp | — |
+| **IDEs and editors** | Antigravity IDE, Cursor, TRAE / TRAE CN, legacy Qoder IDE, CodeBuddy IDE, Windsurf, Kiro, VS Code, Zed | Baidu Comate |
+| **IDE extensions** | Codex IDE extension, Cline, Roo Code, Kilo Code | Tongyi Lingma |
+| **Multi-agent orchestrators** | — | T3 Code |
+
+An integration can appear in several categories. For example, if you have both the Codex app and CLI, they share one toggle and count once under **All**. Bulk setup only enables eligible integrations in the filtered results. Changes apply to every client that shares the configuration. For TRAE, the toggle updates all versions listed in the integration details.
 
 </details>
 
 ### 3. Connect T3 Code
 
-1. Copy the `easytodo-mcp.exe` path from **AI Integrations → Manual Guide → T3 Code**;
-2. In T3 Code, open **Settings → Tools → Add MCP Server**: Name `easytodo`, Type `stdio`, paste the path into **Command**, leave **Args** empty (or import directly from **Found in your agents** if Claude Code / Codex / Antigravity is already enabled);
-3. Start a new thread and ask *"Check my open todos in EasyTodo"* to verify; export or copy `SKILL.md` from the same guide tab if needed.
+T3 Code is a desktop app that orchestrates agents from multiple providers, including Codex and Claude Code. Check EasyTodo access in the environment and agent you use.
+
+1. In T3 Code, choose the environment running EasyTodo and your preferred agent. Ask it to call `list_todos` from `easytodo` to check for open tasks. Any successful response, including an empty list, confirms access.
+2. If the tool is missing, copy the setup request from **AI Integrations → Manual Guide → T3 Code** and send it to the agent. The agent can check for existing entries and add the server to that environment. A remote machine needs its own executable and data.
+3. Start a fresh session in the same environment and repeat the check. If T3 Code cannot manage MCP servers, follow the guide for the agent you use, such as Codex CLI or Claude Code, then verify access in T3 Code. See [T3 Code’s MCP documentation](https://t3.codes/docs/tools) for supported agents.
 
 ---
 
@@ -81,7 +87,7 @@ First launch opens **AI Integrations** (reopen anytime from the tray menu or pop
 
 ### 1. Transparent Taskbar Strip
 
-Anchored left of the Windows system tray, adapting to light/dark taskbars and auto-hiding on fullscreen apps or auto-hidden/vertical taskbars.
+On the classic Windows 10 taskbar, EasyTodo narrows the task button area and restores it when the strip closes. On the native Windows 11 taskbar, the strip fits the available gap, shrinks or hides as buttons fill the space, and returns when room opens up. It also hides for full-screen apps and hidden or vertical taskbars. The tray icon and hotkey remain available.
 
 | Action | Behavior |
 | :--- | :--- |
@@ -133,7 +139,7 @@ Pops up in the bottom-right corner on AI completions, additions, or updates **wi
 
 Lazy-created on demand and destroyed on close for zero idle memory:
 
-- **AI Integrations**: Search, category filter, instant switches, **Enable All**, inline config/Skill path inspector, and manual guides (T3 Code, Generic MCP JSON, Skill);
+- **AI Integrations** includes search, category filters, switches, **Enable All**, configuration and Skill paths, and client-specific guides.
 - **Preferences**: Custom hotkey recorder, Light / Dark / System theme, taskbar strip toggle, toast mute, start at login, auto update check;
 - **Data & Backup**: Open SQLite/backup folders, migrate data directory (e.g., cloud-synced folder), export Markdown / JSON.
 
@@ -199,7 +205,7 @@ Outputs: `target/release/` (`easytodo-desktop.exe`, `easytodo-mcp.exe`) and `tar
 ```text
 easytodo/
 ├── crates/
-│   ├── easytodo-core/   # Models, SQLite WAL, Named Pipe IPC, 29-client integrator, WinINet updater
+│   ├── easytodo-core/   # Models, SQLite WAL, Named Pipe IPC, AI integrations, WinINet updater
 │   └── easytodo-mcp/    # Standalone single-binary stdio MCP server
 ├── apps/desktop/        # Tauri v2 desktop app (Popover / Taskbar Strip / Toast / Settings Hub)
 ├── skills/easytodo/     # Official companion Skill (SKILL.md)

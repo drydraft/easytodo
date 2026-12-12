@@ -19,6 +19,9 @@ impl ScreenRect {
 }
 
 #[cfg(windows)]
+mod xaml;
+
+#[cfg(windows)]
 mod imp {
     use super::*;
     use std::cell::Cell;
@@ -38,13 +41,14 @@ mod imp {
     use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         FindWindowExW, FindWindowW, GetClassNameW, GetDesktopWindow, GetForegroundWindow,
-        GetShellWindow, GetWindow, GetWindowLongPtrW, GetWindowRect, IsWindow, IsWindowVisible,
-        SetWindowLongPtrW, SetWindowPos, ShowWindow, SystemParametersInfoW, EVENT_OBJECT_REORDER,
-        EVENT_SYSTEM_CAPTUREEND, EVENT_SYSTEM_CAPTURESTART, EVENT_SYSTEM_FOREGROUND, GWL_EXSTYLE,
-        GWL_STYLE, GW_HWNDNEXT, HWND_TOPMOST, SPI_GETWORKAREA, SWP_FRAMECHANGED, SWP_NOACTIVATE,
-        SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE,
-        WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
-        WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_VISIBLE,
+        GetShellWindow, GetWindow, GetWindowLongPtrW, GetWindowRect, IsHungAppWindow, IsWindow,
+        IsWindowVisible, SetWindowLongPtrW, SetWindowPos, ShowWindow, SystemParametersInfoW,
+        EVENT_OBJECT_REORDER, EVENT_SYSTEM_CAPTUREEND, EVENT_SYSTEM_CAPTURESTART,
+        EVENT_SYSTEM_FOREGROUND, GWL_EXSTYLE, GWL_STYLE, GW_HWNDNEXT, HWND_TOPMOST,
+        SPI_GETWORKAREA, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER,
+        SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, WINEVENT_OUTOFCONTEXT,
+        WINEVENT_SKIPOWNPROCESS, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        WS_EX_TOPMOST, WS_VISIBLE,
     };
 
     fn wide(s: &str) -> Vec<u16> {
@@ -135,8 +139,206 @@ mod imp {
         unsafe { FindWindowW(wide("Shell_TrayWnd").as_ptr(), std::ptr::null()) }
     }
 
-    fn taskbar_strip_rect(shell: HWND, scale_factor: f64, width_logical: f64) -> Option<ScreenRect> {
-        let tray_cls = wide("TrayNotifyWnd");
+    fn child(parent: HWND, class: &str) -> Option<HWND> {
+        let hwnd = unsafe {
+            FindWindowExW(
+                parent,
+                std::ptr::null_mut(),
+                wide(class).as_ptr(),
+                std::ptr::null(),
+            )
+        };
+        (!hwnd.is_null()).then_some(hwnd)
+    }
+
+    fn rect(hwnd: HWND) -> Option<ScreenRect> {
+        let mut rc = unsafe { std::mem::zeroed() };
+        (unsafe { GetWindowRect(hwnd, &mut rc) } != 0).then(|| rect_to_screen(rc))
+    }
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    struct TaskBand {
+        shell: HWND,
+        rebar: HWND,
+        host: HWND,
+        list: HWND,
+    }
+
+    impl TaskBand {
+        fn find(shell: HWND) -> Option<Self> {
+            let rebar = child(shell, "ReBarWindow32")?;
+            let host = child(rebar, "MSTaskSwWClass")?;
+            let list = child(host, "MSTaskListWClass")?;
+            Some(Self {
+                shell,
+                rebar,
+                host,
+                list,
+            })
+        }
+
+        fn resize(self, width: i32, height: i32) -> bool {
+            // Preserve Explorer's child coordinates, row height, activation and Z order.
+            unsafe {
+                IsHungAppWindow(self.host) == 0
+                    && SetWindowPos(
+                        self.host,
+                        std::ptr::null_mut(),
+                        0,
+                        0,
+                        width,
+                        height,
+                        SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOZORDER,
+                    ) != 0
+            }
+        }
+    }
+
+    #[derive(Clone, Copy)]
+    struct Reservation {
+        band: TaskBand,
+        original_width: i32,
+        applied_width: i32,
+    }
+
+    thread_local! {
+        static RESERVED: Cell<Option<Reservation>> = const { Cell::new(None) };
+    }
+
+    fn original_width(band: TaskBand, current: i32) -> i32 {
+        // Explorer can reset the band when the notification area or monitor changes.
+        // Only reuse our baseline if we still own the last size we set.
+        RESERVED
+            .get()
+            .filter(|last| last.band == band && last.applied_width == current)
+            .map_or(current, |last| last.original_width)
+    }
+
+    pub fn release_taskbar_space() {
+        let Some(last) = RESERVED.take() else { return };
+        let band = last.band;
+        if primary_taskbar() != band.shell || TaskBand::find(band.shell) != Some(band) {
+            return;
+        }
+        if let (Some(host), Some(rebar)) = (rect(band.host), rect(band.rebar)) {
+            let width = last.original_width.min(rebar.right - host.left);
+            if host.width() == last.applied_width
+                && width > host.width()
+                && !band.resize(width, host.height())
+            {
+                RESERVED.set(Some(last));
+            }
+        }
+    }
+
+    fn strip_in_gap(
+        shell: ScreenRect,
+        left: i32,
+        end: i32,
+        scale: f64,
+        width_logical: f64,
+    ) -> Option<ScreenRect> {
+        let px = |logical: f64| (logical * scale).round() as i32;
+        let right = end - px(6.0);
+        let width = px(width_logical.clamp(112.0, 420.0)).min(right - left);
+        if width < px(112.0) {
+            return None;
+        }
+        let height = (shell.height() - 2 * px(4.0))
+            .max(px(28.0))
+            .min(shell.height());
+        let top = shell.top + (shell.height() - height) / 2;
+        Some(ScreenRect {
+            left: right - width,
+            top,
+            right,
+            bottom: top + height,
+        })
+    }
+
+    fn reserve_classic(
+        band: TaskBand,
+        shell: ScreenRect,
+        tray_left: i32,
+        scale: f64,
+        width_logical: f64,
+    ) -> Option<ScreenRect> {
+        let host = rect(band.host)?;
+        let rebar = rect(band.rebar)?;
+        if host.width() == 0
+            || host.height() == 0
+            || host.left < shell.left
+            || host.top < shell.top
+            || host.bottom > shell.bottom
+        {
+            return None;
+        }
+        let original = original_width(band, host.width());
+        // Reserve inside the task band itself, leaving other toolbars untouched.
+        let end = (host.left + original).min(rebar.right).min(tray_left);
+        let strip = strip_in_gap(
+            shell,
+            host.left + (120.0 * scale).round() as i32,
+            end,
+            scale,
+            width_logical,
+        )?;
+        let width = strip.left - host.left;
+        if width != host.width() {
+            if !band.resize(width, host.height()) {
+                return None;
+            }
+            RESERVED.set(Some(Reservation {
+                band,
+                original_width: original,
+                applied_width: width,
+            }));
+        }
+        // A successful SetWindowPos alone doesn't prove Explorer reflowed its buttons.
+        let actual = rect(band.host)?;
+        let list = rect(band.list)?;
+        (actual.right == strip.left && list.right <= strip.left && list.width() > 0)
+            .then_some(strip)
+    }
+
+    fn classic_band(shell: HWND) -> Option<TaskBand> {
+        let band = TaskBand::find(shell)?;
+        if unsafe { IsWindowVisible(band.list) } == 0 {
+            return None;
+        }
+        // Some Windows 11 builds retain compatibility HWNDs underneath XAML.
+        // A smaller XAML island (e.g. a widget) does not own the button band.
+        if let Some(bridge) = child(shell, "Windows.UI.Composition.DesktopWindowContentBridge") {
+            if unsafe { IsWindowVisible(bridge) } != 0
+                && child(bridge, "Windows.UI.Input.InputSite.WindowClass").is_some()
+            {
+                let content = rect(bridge)?;
+                let list = rect(band.list)?;
+                if content.left <= list.left && content.right >= list.right {
+                    return None;
+                }
+            }
+        }
+        Some(band)
+    }
+
+    // Called exclusively by the tracker thread. UI Automation may block or dispatch
+    // messages while talking to Explorer, so never call it from Tauri's event loop.
+    pub fn measure_xaml_taskbar(enabled: bool) {
+        let shell = primary_taskbar();
+        let target = if enabled && !shell.is_null() && classic_band(shell).is_none() {
+            rect(shell).map(|bounds| (shell, bounds))
+        } else {
+            None
+        };
+        xaml::measure(target);
+    }
+
+    fn taskbar_strip_rect(
+        shell: HWND,
+        scale_factor: f64,
+        width_logical: f64,
+    ) -> Option<ScreenRect> {
         if shell.is_null() || unsafe { IsWindowVisible(shell) } == 0 {
             return None;
         }
@@ -166,42 +368,88 @@ mod imp {
             return None;
         }
 
-        let tray = unsafe {
-            FindWindowExW(
-                shell,
-                std::ptr::null_mut(),
-                tray_cls.as_ptr(),
-                std::ptr::null(),
-            )
-        };
-        let mut tray_rect = unsafe { std::mem::zeroed::<RECT>() };
-        let tray_left = if !tray.is_null() && unsafe { GetWindowRect(tray, &mut tray_rect) } != 0 {
-            tray_rect.left.min(shell_rect.right)
-        } else {
-            shell_rect.right - (220.0 * scale_factor).round() as i32
-        };
+        let tray = child(shell, "TrayNotifyWnd").and_then(rect).filter(|tray| {
+            tray.left > shell_rect.left && tray.left < shell_rect.right && tray.width() > 0
+        });
+        if let Some(band) = classic_band(shell) {
+            return reserve_classic(band, shell_rect, tray?.left, scale_factor, width_logical);
+        }
+        release_taskbar_space();
+        let (buttons_end, end) = xaml::gap(shell, shell_rect, tray.map(|t| t.left))?;
+        strip_in_gap(shell_rect, buttons_end, end, scale_factor, width_logical)
+    }
 
-        let gap_right = (6.0 * scale_factor).round() as i32;
-        let reserved_left = (120.0 * scale_factor).round() as i32;
-        let right = tray_left - gap_right;
-        let clamped_logical = width_logical.clamp(112.0, 420.0);
-        let width = ((clamped_logical * scale_factor).round() as i32)
-            .min(right - shell_rect.left - reserved_left);
-        if width < (100.0 * scale_factor).round() as i32 {
-            return None;
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn shrink_hide_and_recover_without_changing_the_preference() {
+            let shell = ScreenRect {
+                left: -1920,
+                top: 0,
+                right: 0,
+                bottom: 60,
+            };
+            for scale in [1.0, 1.25, 1.5, 2.0] {
+                let right = -240 - (6.0_f64 * scale).round() as i32;
+                let min_width = (112.0_f64 * scale).round() as i32;
+                let layout = |buttons_end| strip_in_gap(shell, buttons_end, -240, scale, 188.);
+                let initial = layout(-900).unwrap();
+                assert_eq!(initial.width(), (188.0 * scale).round() as i32);
+                assert_eq!(initial.right, right);
+                assert_eq!(layout(right - min_width).unwrap().width(), min_width);
+                assert_eq!(layout(right - min_width + 1), None);
+                assert_eq!(layout(-900), Some(initial));
+            }
         }
 
-        let pad = (4.0 * scale_factor).round() as i32;
-        let height = (shell_rect.height() - 2 * pad)
-            .max((28.0 * scale_factor).round() as i32)
-            .min(shell_rect.height());
-        let top = shell_rect.top + (shell_rect.height() - height) / 2;
-        Some(ScreenRect {
-            left: right - width,
-            top,
-            right,
-            bottom: top + height,
-        })
+        #[test]
+        #[ignore = "checks UI Automation against the local Explorer shell"]
+        fn live_uia_query() {
+            let shell = primary_taskbar();
+            let bounds = rect(shell).unwrap();
+            xaml::measure(Some((shell, bounds)));
+            assert!(xaml::has_sample(shell, bounds));
+            if classic_band(shell).is_none() {
+                let tray = child(shell, "TrayNotifyWnd").and_then(rect).map(|t| t.left);
+                println!("XAML taskbar gap {:?}", xaml::gap(shell, bounds, tray));
+            }
+        }
+
+        #[test]
+        #[ignore = "briefly resizes the real Explorer task band on a classic Windows taskbar"]
+        fn live_classic_reservation() {
+            let shell = primary_taskbar();
+            let band = classic_band(shell).expect("requires a classic taskbar");
+            assert_ne!(unsafe { IsWindowVisible(band.list) }, 0);
+            let measure = || (rect(band.host).unwrap(), rect(band.list).unwrap());
+            let before = measure();
+            let work_area = query_work_area();
+            let tray = rect(child(shell, "TrayNotifyWnd").unwrap()).unwrap();
+            let shell_rect = rect(shell).unwrap();
+            struct Restore;
+            impl Drop for Restore {
+                fn drop(&mut self) {
+                    release_taskbar_space();
+                }
+            }
+            let guard = Restore;
+            println!("Before: {before:?}");
+            for width in [188.0, 188.0, 265.0, 112.0] {
+                let strip = reserve_classic(band, shell_rect, tray.left, 1.0, width).unwrap();
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                let (host, list) = measure();
+                println!("During: {host:?} {list:?} {strip:?}");
+                assert_eq!(host.right, strip.left);
+                assert!(list.right <= strip.left);
+                assert_eq!(strip.right, before.0.right - 6);
+                assert_eq!(query_work_area(), work_area);
+            }
+            drop(guard);
+            println!("Restored: {:?}", measure());
+            assert_eq!(measure(), before);
+        }
     }
 
     fn window_class_name(hwnd: HWND) -> String {
@@ -428,6 +676,7 @@ mod imp {
             if visible {
                 unsafe { ShowWindow(hwnd, SW_HIDE) };
             }
+            release_taskbar_space();
             return;
         };
 
@@ -450,7 +699,7 @@ mod imp {
         if !needs_raise {
             flags |= SWP_NOZORDER;
         }
-        unsafe {
+        let placed = unsafe {
             SetWindowPos(
                 hwnd,
                 if needs_raise {
@@ -463,7 +712,12 @@ mod imp {
                 bounds.width(),
                 bounds.height(),
                 flags,
-            );
+            )
+        };
+        if placed == 0 {
+            unsafe { ShowWindow(hwnd, SW_HIDE) };
+            release_taskbar_space();
+            return;
         }
         if needs_raise {
             raise_overlays_above_strip();
@@ -579,6 +833,8 @@ mod imp {
         _width_logical: f64,
     ) {
     }
+    pub fn release_taskbar_space() {}
+    pub fn measure_xaml_taskbar(_enabled: bool) {}
     pub fn position_popover_above_tray(_hwnd_raw: isize, _scale_factor: f64, _w: f64, _h: f64) {}
     pub fn position_toast_bottom_right(_hwnd_raw: isize, _scale_factor: f64, _w: f64, _h: f64) {}
     pub fn set_autostart(_enabled: bool) -> Result<(), String> { Ok(()) }

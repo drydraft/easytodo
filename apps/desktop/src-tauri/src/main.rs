@@ -186,6 +186,7 @@ fn graceful_quit(app: AppHandle) {
     });
     let app_main = app.clone();
     let _ = app.run_on_main_thread(move || {
+        win32_taskbar::release_taskbar_space();
         let _ = app_main.global_shortcut().unregister_all();
         let _ = app_main.remove_tray_by_id("main-tray");
         for (_label, win) in app_main.webview_windows() {
@@ -397,6 +398,9 @@ fn ensure_wizard_window(app: &AppHandle) {
 }
 
 fn apply_taskbar_strip_visibility(app: &AppHandle, enabled: bool) {
+    if app.state::<AppState>().quitting.load(Ordering::SeqCst) {
+        return;
+    }
     let Some(win) = app.get_webview_window("taskbar") else {
         return;
     };
@@ -1306,9 +1310,16 @@ fn main() {
                 .spawn(move || {
                     loop {
                         std::thread::sleep(Duration::from_millis(350));
-                        if track_app.state::<AppState>().quitting.load(Ordering::SeqCst) {
+                        let state = track_app.state::<AppState>();
+                        if state.quitting.load(Ordering::SeqCst) {
                             break;
                         }
+                        let enabled = state
+                            .settings
+                            .lock()
+                            .map(|settings| settings.taskbar_strip_enabled)
+                            .unwrap_or(false);
+                        win32_taskbar::measure_xaml_taskbar(enabled);
                         let app = track_app.clone();
                         if track_app
                             .run_on_main_thread(move || {
@@ -1380,6 +1391,15 @@ fn main() {
 
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running EasyTodo");
+        .build(tauri::generate_context!())
+        .expect("error while building EasyTodo")
+        .run(|_app, event| match event {
+            tauri::RunEvent::Exit => win32_taskbar::release_taskbar_space(),
+            tauri::RunEvent::WindowEvent {
+                label,
+                event: WindowEvent::Destroyed,
+                ..
+            } if label == "taskbar" => win32_taskbar::release_taskbar_space(),
+            _ => {}
+        });
 }

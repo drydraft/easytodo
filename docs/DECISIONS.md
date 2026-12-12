@@ -16,13 +16,11 @@
 
 ## DEC-003：AI 工具接入向导
 
-安装后打开接入向导，设置页可以重新扫描本机客户端。支持直接注册的独立客户端可勾选后批量接入。T3 Code 通过 **Settings → Tools** 管理环境级 MCP，向导提供步骤和命令路径。通用 MCP JSON 和 Skill 可分别复制或导出。
-- **首批支持清单**：
-  1. T3 Code
-  2. Claude Code / Claude Desktop
-  3. Codex CLI / OpenAI Codex App
-  4. Antigravity / Gemini CLI
-  5. Cursor / Windsurf / VS Code (Copilot / Cline)
+安装后打开接入向导，设置页可以重新扫描本机客户端。向导按产品类型筛选，按接入配置管理状态、开关和批量操作。批量开启仅处理筛选结果中可自动接入的配置。
+
+- **同一配置可以覆盖多个客户端**。Codex 桌面版、CLI 和 IDE 插件共用一组配置。Antigravity 桌面版、CLI 和 Antigravity IDE 也共用一组配置，Gemini CLI 则单独接入。仅检测到共享目录时，保留「全部」中的配置项，暂不推断已安装的产品类型。
+- **不同产品可以独立接入**。Claude Code 和 Claude Desktop 分别配置。VS Code 自身与 Cline 等插件也分别配置。
+- **多智能体编排**单列 T3 Code。它可以在一个桌面应用中接入多家智能体。引导先检查目标智能体能否查询待办，再按需通过会话请求添加环境级 MCP。其他客户端提供对应的入口、配置片段和验证步骤。通用 MCP JSON 和 Skill 可分别复制或导出。
 - **安全约束**：修改任何外部 AI 工具配置文件前必须自动备份原文件，严格采用结构化增量合并（不破坏用户已有 MCP/配置），并支持一键取消注册。
 
 ## DEC-004：AI 接入架构 —— MCP Server + 配套 Skill 双轨协同
@@ -82,4 +80,4 @@
      - 面板已展开时切到另一条（或聚焦别条后再切回原条）并点击：不关闭弹窗，平滑切换并聚焦到最新点击的这条（随后再点当前这条即关闭）；
   3. 当 AI 在后台自动划掉某条待办时，任务栏待办条原地以翡翠绿 `#10B276` 呈现对勾与划掉动效 3 秒，再平滑切回下一条待办；
   4. 自动适配 Windows 浅色/深色任务栏文字对比度，设置页与托盘右键菜单均可一键开关。
-- **技术路线**：不使用 Win11 已废弃的 COM `IDeskBand`，改用 Tauri + Win32 轻量透明无焦点子窗口（`WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE`），动态追踪 `Shell_TrayWnd` 与 `TrayNotifyWnd` 坐标贴合托盘左侧，100% 兼容 Windows 10/11 且绝不影响系统 Explorer 稳定性。
+- **布局选择**取决于主任务栏实际提供的控件。经典任务栏在任务按钮容器内让出宽度并检查按钮列表边界。Windows 11 原生任务栏通过 UI Automation 测量空隙，空间不足时缩窄或收起。两者都保留桌面工作区的原始大小。[Windows 11 功能变更](https://www.microsoft.com/en-us/windows/windows-11-specifications)说明了任务栏的定制限制。

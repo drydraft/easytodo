@@ -69,7 +69,7 @@ easytodo/
   - `easytodo-mcp.exe`（独立 stdio MCP Server，与主程序放于同一稳定目录）
   - `resources/skills/easytodo/SKILL.md`（内置官方 Skill 模板，用于向导一键安装与升级）
   - `uninstall.exe`（NSIS 卸载程序）
-- **稳定性保证**：所有 AI 客户端注册的 MCP 路径统一指向 `%LocalAppData%\EasyTodo\easytodo-mcp.exe`；覆盖安装升级时路径不变，MCP 永不断链。
+- **MCP 升级**保留客户端注册的 `<安装目录>\easytodo-mcp.exe` 路径。安装器先解压到同目录的 `.pending` 文件，再将旧程序改名，最后将新版移到原路径。已连接的智能体继续使用旧进程，下一次启动 MCP 时加载新版。切换失败时尝试还原旧文件。运行中的旧文件会在后续安装或卸载时再尝试清理。
 
 ### 3.2 配置与数据目录（独立可迁移）
 - 基础引导配置：`%AppData%\EasyTodo\bootstrap.json`（仅记录当前 `data_dir` 路径，默认指向 `%AppData%\EasyTodo`）
@@ -157,7 +157,7 @@ CREATE INDEX IF NOT EXISTS idx_todos_completed_at
 
 - **单实例保护**：使用 `tauri-plugin-single-instance`，重复启动直接呼出已有托盘面板。
 - **窗口拆分与极简策略**：
-  1. **`taskbar`（任务栏待办条，默认开启）**使用透明无边框窗口和 `WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE`。根据 `Shell_TrayWnd` 与 `TrayNotifyWnd` 的坐标，在同一次 Win32 调用中显示窗口并将其对齐到主任务栏托盘左侧。运行中比较窗口实际位置与目标位置，发现偏移时重新对齐。任务栏隐藏、竖置或剩余空间不足时收起待办条。点击仍遵循 `activeFocusKey` 规则，滚轮切换当前待办，AI 自动划掉时原地展示完成状态。
+  1. **`taskbar`（任务栏待办条，默认开启）**使用透明无焦点窗口。在经典任务栏中，缩短 `ReBarWindow32` 内的 `MSTaskSwWClass`，读回 `MSTaskListWClass` 右边界确认任务按钮已经让位。仅当句柄和已应用宽度仍匹配时恢复原宽。在 Windows 11 原生 XAML 任务栏中，后台线程通过 UI Automation 获取按钮和通知区的实际边界，按可用宽度显示。无法确定安全区域、放不下最小宽度、进入全屏、任务栏隐藏或竖置时收起。桌面工作区保持不变，仍可通过托盘和快捷键打开面板。
   2. **`popover`（托盘主面板）**：无边框圆角、不在任务栏显示（`skipTaskbar: true`）、置顶于当前屏幕工作区右下角（紧贴托盘/任务栏待办条正上方，智能防越界）、失焦自动隐藏（`on_window_event(Focused(false))` 延迟 80ms 防抖隐藏，避免点击托盘图标产生闪开闪闭）。
   3. **`toast`（3 秒轻量提示条）**：独立极简无边框透明小窗、`focusable: false`（绝不抢走用户当前编辑器的键盘焦点）、固定位于主屏工作区右下角，展示完毕自动隐藏（开启任务栏待办条时也可在设置中仅保留任务栏原地划掉反馈）。
   4. **`wizard`（首次接入向导 / 设置页）**：按需创建或懒加载独立小窗，平时不占内存；关闭后销毁释放 WebView 资源。

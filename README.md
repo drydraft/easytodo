@@ -9,9 +9,9 @@
 零内置模型 · 零 API Key · 任务栏透明待办条 · 原生 MCP & Skill 双向联动
 
 [![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011-0A8155?style=flat-square&logo=windows&logoColor=white)](https://github.com/drydraft/easytodo/releases)
-[![Release](https://img.shields.io/badge/Version-v1.0.2-10B276?style=flat-square)](https://github.com/drydraft/easytodo/releases)
+[![Release](https://img.shields.io/badge/Version-v1.0.3-10B276?style=flat-square)](https://github.com/drydraft/easytodo/releases)
 [![Stack](https://img.shields.io/badge/Tauri%20v2-Rust%20%2B%20React-181B22?style=flat-square)](docs/ARCHITECTURE.md)
-[![MCP](https://img.shields.io/badge/MCP-29%20Clients-10B276?style=flat-square)](docs/AI_INTEGRATION.md)
+[![MCP](https://img.shields.io/badge/MCP-29%20Integrations-10B276?style=flat-square)](docs/AI_INTEGRATION.md)
 [![License](https://img.shields.io/badge/License-MIT-4D5856?style=flat-square)](LICENSE)
 
 **简体中文** · [English](README_EN.md)
@@ -50,26 +50,32 @@
 
 首次安装自动打开 **AI 工具接入** 中心（后续可从托盘右键或面板右上角齿轮进入）：
 
-- **自动扫描 29 款主流客户端**：支持 `/` 搜索与分类筛选；
-- **拨动开关即接入**：自动备份原配置至 `%AppData%\EasyTodo\backups\`，无损合并 MCP 并同步部署 `SKILL.md`（支持 **全部开启** 与随时反注册）；
-- **重启客户端或新开会话**即可生效。
+- **扫描 29 组接入配置**。按 `/` 搜索工具，或按桌面端、终端 Agent、IDE / 编辑器、IDE 插件、多智能体编排筛选。
+- **支持自动接入的客户端**可直接打开开关，EasyTodo 先备份已有配置，再合并 MCP，并为支持的客户端部署 `SKILL.md`。
+- **手动引导**按客户端提供配置入口、可复制的内容和验证步骤。保留已有配置，只合并 `easytodo` 这一项。
 
 <details>
-<summary>支持的 29 款 AI 客户端清单</summary>
+<summary>按产品类型查看支持的工具</summary>
 
 | 分类 | 一键开关自动接入（MCP + Skill / MCP） | 客户端内手动引导 |
 | :--- | :--- | :--- |
-| **终端 Agent** | Claude Code、Codex CLI、Pi Agent、Antigravity（独立）、Gemini CLI、OpenCode、Qwen Code CLI、Kimi Code CLI、iFlow CLI、GitHub Copilot CLI、Factory Droid CLI、Amp | — |
-| **AI IDE** | Cursor、Trae / Trae CN、Qoder、CodeBuddy、Windsurf、Kiro、VS Code、Cline、Roo Code、Kilo Code、Zed、文心快码 Comate | 通义灵码 Lingma |
-| **桌面 / 编排** | Claude Desktop | T3 Code、WorkBuddy、Cherry Studio |
+| **桌面端** | Codex 桌面版、Antigravity 桌面版、Claude Desktop、OpenCode、Qoder、TRAE SOLO CN | WorkBuddy、Cherry Studio |
+| **终端 Agent** | Claude Code、Codex CLI、Antigravity CLI、Pi Agent、Gemini CLI、OpenCode、Qoder CLI、Kilo CLI、Qwen Code CLI、Kimi Code CLI、iFlow CLI、GitHub Copilot CLI、Factory Droid CLI、Amp | — |
+| **IDE / 编辑器** | Antigravity IDE、Cursor、TRAE / TRAE CN、旧版 Qoder IDE、CodeBuddy IDE、Windsurf、Kiro、VS Code、Zed | 文心快码 Comate |
+| **IDE 插件** | Codex IDE 插件、Cline、Roo Code、Kilo Code | 通义灵码 Lingma |
+| **多智能体编排** | — | T3 Code |
+
+同一组配置可以出现在多个分类中。例如，同时安装 Codex 桌面版和 CLI 时，两处共用一个开关，「全部」只计一次。批量开启只处理筛选结果中可自动接入的配置，改动对共用这些配置的客户端都生效。TRAE 会同步写入详情中列出的各版本配置。
 
 </details>
 
 ### 3. 接入 T3 Code
 
-1. 在 EasyTodo **AI 接入 → 手动引导 → T3 Code** 中复制 `easytodo-mcp.exe` 路径；
-2. 打开 T3 Code **Settings → Tools → Add MCP Server**：Name 填 `easytodo`，Type 选 `stdio`，路径填入 **Command**，**Args** 留空（若已一键接入本机 Claude Code / Codex / Antigravity，也可在 **Found in your agents** 中直接点 **Add** 导入）；
-3. 新开会话询问 *"查一下 EasyTodo 里未完成的待办"* 验证连通；配套 `SKILL.md` 可在同一引导页导出或复制。
+T3 Code 是能接入 Codex、Claude Code 等多家智能体的桌面编排应用。请在实际使用的环境和智能体中验证 EasyTodo。
+
+1. 在 T3 Code 选择运行 EasyTodo 的本机环境和常用智能体，请它调用 `easytodo` 的 `list_todos` 查询未完成项。能返回列表（包括空列表），该智能体就已经可用。
+2. 如果找不到工具，打开 EasyTodo 的 **AI 接入 → 手动引导 → T3 Code**，把接入请求发给该环境的智能体。它可以检查现有配置，按需添加环境级 MCP。远程环境无法直接使用本机路径。
+3. 在同一环境新开会话，再次查询。若当前 T3 Code 没有管理 MCP 的能力，可按实际使用的 Codex CLI、Claude Code 等客户端单独配置并验证。各智能体的支持范围见 [T3 Code 接入说明](docs/AI_INTEGRATION.md#32-t3-code-环境接入)。
 
 ---
 
@@ -81,7 +87,7 @@
 
 ### 1. 任务栏透明待办条
 
-锚定在系统托盘左侧，自适应浅色/深色任务栏；进入全屏应用或任务栏自动隐藏/竖置时自动收起。
+Windows 10 经典任务栏会为待办条缩短任务按钮区，关闭时还原。Windows 11 原生任务栏按实际空隙显示，窗口增多时自动缩窄，放不下时暂时收起，空间恢复后重新显示。全屏、任务栏隐藏或竖置时也会收起。可随时从系统托盘或用快捷键打开待办面板。
 
 | 操作 | 效果 |
 | :--- | :--- |
@@ -133,7 +139,7 @@ AI 自动划掉、新建待办或检测到更新时在右下角弹出，**不抢
 
 按需创建，关闭即释放 WebView 内存：
 
-- **AI 接入**：搜索 / 分类筛选 / 开关直控 / 全部开启 / 内联配置与 Skill 路径检查器 / 手动引导（T3 Code、通用 MCP JSON、Skill）；
+- **AI 接入**支持搜索、分类筛选、批量开启、配置与 Skill 路径检查，以及分客户端的手动引导。
 - **偏好设置**：全局快捷键录制与重置、浅色 / 深色 / 跟随系统主题、任务栏待办条开关、弹窗静音、开机自启、自动检查更新；
 - **数据与备份**：打开数据库与备份目录、一键迁移数据目录（支持网盘同步）、导出 Markdown / JSON。
 
@@ -199,7 +205,7 @@ pnpm --dir apps/desktop build
 ```text
 easytodo/
 ├── crates/
-│   ├── easytodo-core/   # 核心模型、SQLite WAL、Named Pipe IPC、29 客户端接入器、WinINet 更新器
+│   ├── easytodo-core/   # 核心模型、SQLite WAL、Named Pipe IPC、AI 工具接入、WinINet 更新器
 │   └── easytodo-mcp/    # 单文件独立 stdio MCP Server
 ├── apps/desktop/        # Tauri v2 桌面端（主面板 / 任务栏待办条 / 轻提示弹窗 / 设置中心）
 ├── skills/easytodo/     # 官方配套 Skill（SKILL.md）
