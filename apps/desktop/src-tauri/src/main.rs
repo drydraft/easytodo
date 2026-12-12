@@ -52,6 +52,7 @@ struct AppState {
     updating: AtomicBool,
     quitting: AtomicBool,
     taskbar_light: AtomicBool,
+    taskbar_floating: AtomicBool,
     unread_tray: AtomicBool,
     tray_strip_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
     tray_mute_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
@@ -410,13 +411,16 @@ fn apply_taskbar_strip_visibility(app: &AppHandle, enabled: bool) {
         .lock()
         .map(|s| clamp_taskbar_strip_width(s.taskbar_strip_width) as f64)
         .unwrap_or(DEFAULT_TASKBAR_STRIP_WIDTH as f64);
+    let state = app.state::<AppState>();
     if let Some(hwnd) = hwnd_of(&win) {
         let scale = win.scale_factor().unwrap_or(1.0);
-        win32_taskbar::sync_taskbar_strip(hwnd, scale, enabled, width_logical);
+        let floating = win32_taskbar::sync_taskbar_strip(hwnd, scale, enabled, width_logical);
+        if state.taskbar_floating.swap(floating, Ordering::SeqCst) != floating {
+            let _ = win.emit("taskbar-floating", floating);
+        }
     }
 
     let light = win32_taskbar::is_taskbar_light();
-    let state = app.state::<AppState>();
     if state.taskbar_light.swap(light, Ordering::SeqCst) != light {
         let _ = win.emit("taskbar-theme", light);
         refresh_tray_icon(app);
@@ -856,6 +860,11 @@ fn get_taskbar_theme(state: State<'_, AppState>) -> bool {
 }
 
 #[tauri::command]
+fn get_taskbar_floating(state: State<'_, AppState>) -> bool {
+    state.taskbar_floating.load(Ordering::SeqCst)
+}
+
+#[tauri::command]
 async fn open_wizard(app: AppHandle) -> Result<(), String> {
     hide_popover_internal(&app);
     ensure_wizard_window(&app);
@@ -1152,6 +1161,7 @@ fn main() {
             updating: AtomicBool::new(false),
             quitting: AtomicBool::new(false),
             taskbar_light: AtomicBool::new(initial_taskbar_light),
+            taskbar_floating: AtomicBool::new(false),
             unread_tray: AtomicBool::new(initial_unread),
             tray_strip_item: Mutex::new(None),
             tray_mute_item: Mutex::new(None),
@@ -1178,6 +1188,7 @@ fn main() {
             take_pending_toast,
             show_taskbar_context_menu,
             get_taskbar_theme,
+            get_taskbar_floating,
             open_wizard,
             close_wizard,
             quit_app,

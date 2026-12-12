@@ -233,6 +233,8 @@ mod imp {
 
     const MIN_STRIP_WIDTH: f64 = 112.0;
     const STRIP_MARGIN: f64 = 6.0;
+    const MIN_ICON_WIDTH: f64 = 24.0;
+    const ICON_MARGIN: f64 = 2.0;
 
     fn strip_in_gap(
         shell: ScreenRect,
@@ -257,6 +259,50 @@ mod imp {
             right,
             bottom: top + height,
         })
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    struct Placement {
+        bounds: ScreenRect,
+        floating: bool,
+    }
+
+    fn modern_placement(
+        shell: ScreenRect,
+        work: ScreenRect,
+        gap: Option<(i32, i32)>,
+        scale: f64,
+        width_logical: f64,
+    ) -> Option<Placement> {
+        let px = |logical: f64| (logical * scale).round() as i32;
+        if let Some((left, end)) = gap {
+            if let Some(bounds) = strip_in_gap(shell, left, end, scale, width_logical) {
+                return Some(Placement { bounds, floating: false });
+            }
+            let right = end - px(ICON_MARGIN);
+            let width = (right - left).min(px(32.0));
+            if width >= px(MIN_ICON_WIDTH) {
+                let height = shell.height().min(px(36.0));
+                let top = shell.top + (shell.height() - height) / 2;
+                let bounds = ScreenRect { left: right - width, top, right, bottom: top + height };
+                return Some(Placement { bounds, floating: false });
+            }
+        }
+
+        // No verified space inside Explorer. Stay on the work-area side of the
+        // bar even when auto-hide makes rcWork include the visible taskbar.
+        let margin = px(6.0);
+        let right = work.right - margin;
+        let left = (right - px(width_logical.clamp(MIN_STRIP_WIDTH, 420.0))).max(work.left);
+        let height = px(36.0);
+        let top = if shell.top - work.top >= work.bottom - shell.bottom {
+            work.bottom.min(shell.top) - margin - height
+        } else {
+            work.top.max(shell.bottom) + margin
+        };
+        let bounds = ScreenRect { left, top, right, bottom: top + height };
+        (bounds.width() >= px(MIN_STRIP_WIDTH) && top >= work.top && bounds.bottom <= work.bottom)
+            .then_some(Placement { bounds, floating: true })
     }
 
     fn reserve_classic(
@@ -305,11 +351,15 @@ mod imp {
     }
 
     fn classic_band(shell: HWND) -> Option<TaskBand> {
+        // Windows 11 keeps compatibility HWNDs that may be visible but no
+        // longer own the app buttons. Never resize them or skip UIA for them.
+        if windows_version::OsVersion::current().build >= 22000 {
+            return None;
+        }
         let band = TaskBand::find(shell)?;
         if unsafe { IsWindowVisible(band.list) } == 0 {
             return None;
         }
-        // Some Windows 11 builds retain compatibility HWNDs underneath XAML.
         // A smaller XAML island (e.g. a widget) does not own the button band.
         if let Some(bridge) = child(shell, "Windows.UI.Composition.DesktopWindowContentBridge") {
             if unsafe { IsWindowVisible(bridge) } != 0
@@ -341,7 +391,7 @@ mod imp {
         shell: HWND,
         scale_factor: f64,
         width_logical: f64,
-    ) -> Option<ScreenRect> {
+    ) -> Option<Placement> {
         if shell.is_null() || unsafe { IsWindowVisible(shell) } == 0 {
             return None;
         }
@@ -375,18 +425,58 @@ mod imp {
             tray.left > shell_rect.left && tray.left < shell_rect.right && tray.width() > 0
         });
         if let Some(band) = classic_band(shell) {
-            return reserve_classic(band, shell_rect, tray?.left, scale_factor, width_logical);
+            return reserve_classic(band, shell_rect, tray?.left, scale_factor, width_logical)
+                .map(|bounds| Placement { bounds, floating: false });
         }
         release_taskbar_space();
-        let min_gap = (MIN_STRIP_WIDTH * scale_factor).round() as i32
-            + (STRIP_MARGIN * scale_factor).round() as i32;
-        let (buttons_end, end) = xaml::gap(shell, shell_rect, tray.map(|t| t.left), min_gap)?;
-        strip_in_gap(shell_rect, buttons_end, end, scale_factor, width_logical)
+        let px = |logical: f64| (logical * scale_factor).round() as i32;
+        let find_gap = |min| xaml::gap(shell, shell_rect, tray.map(|t| t.left), min);
+        let gap = find_gap(px(MIN_STRIP_WIDTH) + px(STRIP_MARGIN))
+            .or_else(|| find_gap(px(MIN_ICON_WIDTH) + px(ICON_MARGIN)));
+        modern_placement(shell_rect, rect_to_screen(info.rcWork), gap, scale_factor, width_logical)
     }
 
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn crowded_tray_keeps_an_icon_then_moves_above_and_recovers() {
+            let shell = ScreenRect { left: 0, top: 1032, right: 1920, bottom: 1080 };
+            let work = ScreenRect { left: 0, top: 0, right: 1920, bottom: 1032 };
+            let layout = |gap| modern_placement(shell, work, gap, 1.0, 188.).unwrap();
+            let initial = layout(Some((1100, 1630)));
+            assert_eq!(initial.bounds.width(), 188);
+            assert!(!initial.floating);
+            for (space, width) in [(118, 112), (117, 32), (54, 32), (26, 24)] {
+                let shown = layout(Some((1630 - space, 1630)));
+                assert_eq!(shown.bounds.width(), width);
+                assert!(shown.bounds.left >= 1630 - space && shown.bounds.right < 1630);
+                assert!(shown.bounds.top >= shell.top && !shown.floating);
+            }
+            for gap in [Some((1605, 1630)), None] {
+                let shown = layout(gap);
+                assert!(shown.floating);
+                assert_eq!(shown.bounds.width(), 188);
+                assert!(shown.bounds.bottom <= shell.top && shown.bounds.right <= work.right);
+            }
+            assert_eq!(layout(Some((1100, 1630))), initial);
+        }
+
+        #[test]
+        fn fallback_respects_work_area_and_dpi_on_an_offset_monitor() {
+            let shell = ScreenRect { left: -2560, top: -1440, right: 0, bottom: -1368 };
+            let work = ScreenRect { left: -2560, top: -1368, right: -40, bottom: 0 };
+            let layout = |gap| modern_placement(shell, work, gap, 1.5, 265.).unwrap();
+            let icon = layout(Some((-339, -300)));
+            assert_eq!(icon.bounds.width(), 36);
+            assert_eq!(icon.bounds.left, -339);
+            assert_eq!(icon.bounds.right, -303);
+            let floating = layout(Some((-338, -300)));
+            assert!(floating.floating);
+            assert_eq!(floating.bounds.width(), 398);
+            assert!(floating.bounds.top >= work.top && floating.bounds.right <= work.right);
+        }
 
         #[test]
         fn shrink_hide_and_recover_without_changing_the_preference() {
@@ -683,7 +773,7 @@ mod imp {
         scale_factor: f64,
         enabled: bool,
         width_logical: f64,
-    ) {
+    ) -> bool {
         let hwnd = hwnd_raw as HWND;
         let visible = unsafe { IsWindowVisible(hwnd) } != 0;
         let shell = primary_taskbar();
@@ -692,12 +782,12 @@ mod imp {
         } else {
             None
         };
-        let Some(bounds) = bounds else {
+        let Some(Placement { bounds, floating }) = bounds else {
             if visible {
                 unsafe { ShowWindow(hwnd, SW_HIDE) };
             }
             release_taskbar_space();
-            return;
+            return false;
         };
 
         let mut current = unsafe { std::mem::zeroed() };
@@ -706,7 +796,7 @@ mod imp {
             && rect_to_screen(current) == bounds;
         let needs_raise = !visible || !is_window_above(hwnd, shell);
         if positioned && !needs_raise {
-            return;
+            return floating;
         }
 
         let mut flags = SWP_NOACTIVATE | SWP_NOOWNERZORDER;
@@ -737,11 +827,12 @@ mod imp {
         if placed == 0 {
             unsafe { ShowWindow(hwnd, SW_HIDE) };
             release_taskbar_space();
-            return;
+            return false;
         }
         if needs_raise {
             raise_overlays_above_strip();
         }
+        floating
     }
 
     pub fn position_popover_above_tray(hwnd_raw: isize, scale_factor: f64, width_logical: f64, height_logical: f64) {
@@ -851,7 +942,8 @@ mod imp {
         _scale_factor: f64,
         _enabled: bool,
         _width_logical: f64,
-    ) {
+    ) -> bool {
+        false
     }
     pub fn release_taskbar_space() {}
     pub fn measure_xaml_taskbar(_enabled: bool) {}

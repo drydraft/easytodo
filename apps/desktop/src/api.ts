@@ -65,6 +65,7 @@ export const api = {
   takePendingToast: () => invoke<IpcEvent | null>('take_pending_toast'),
   showTaskbarContextMenu: () => invoke<void>('show_taskbar_context_menu'),
   getTaskbarTheme: () => invoke<boolean>('get_taskbar_theme'),
+  getTaskbarFloating: () => invoke<boolean>('get_taskbar_floating'),
   openWizard: () => invoke<void>('open_wizard'),
   closeWizard: () => invoke<void>('close_wizard'),
   quitApp: () => invoke<void>('quit_app'),

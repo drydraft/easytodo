@@ -9,7 +9,7 @@
 Zero built-in models · Zero API keys · Transparent taskbar strip · Native MCP & Skill
 
 [![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011-0A8155?style=flat-square&logo=windows&logoColor=white)](https://github.com/drydraft/easytodo/releases)
-[![Release](https://img.shields.io/badge/Version-v1.0.4-10B276?style=flat-square)](https://github.com/drydraft/easytodo/releases)
+[![Release](https://img.shields.io/badge/Version-v1.0.5-10B276?style=flat-square)](https://github.com/drydraft/easytodo/releases)
 [![Stack](https://img.shields.io/badge/Tauri%20v2-Rust%20%2B%20React-181B22?style=flat-square)](docs/ARCHITECTURE.md)
 [![MCP](https://img.shields.io/badge/MCP-29%20Integrations-10B276?style=flat-square)](docs/AI_INTEGRATION.md)
 [![License](https://img.shields.io/badge/License-MIT-4D5856?style=flat-square)](LICENSE)
@@ -87,7 +87,7 @@ T3 Code is a desktop app that orchestrates agents from multiple providers, inclu
 
 ### 1. Transparent Taskbar Strip
 
-On the classic Windows 10 taskbar, EasyTodo narrows the task button area and restores it when the strip closes. On Windows 11, the strip shrinks to fit beside the tray. If space runs out, it can move to the left of a centered Start button until room opens up beside the tray. It hides when no safe gap is available, during full-screen use and on hidden or vertical taskbars. The tray icon and hotkey remain available.
+On the classic Windows 10 taskbar, EasyTodo narrows the task button area and restores it when the strip closes. On Windows 11, the strip shrinks to fit beside the tray. When text no longer fits, a clickable EasyTodo icon takes its place. If even the icon cannot fit safely, the full strip floats above the taskbar until space is available. It hides during full-screen use and on hidden or vertical taskbars. The tray icon and hotkey remain available.
 
 | Action | Behavior |
 | :--- | :--- |

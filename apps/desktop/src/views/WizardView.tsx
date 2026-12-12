@@ -1382,7 +1382,7 @@ export function WizardView() {
               <div className="setting-row">
                 <div className="setting-text">
                   <div className="setting-label">任务栏待办条</div>
-                  <div className="setting-desc">Win10 经典任务栏预留宽度，Win11 空间不足时缩窄或收起</div>
+                  <div className="setting-desc">Win10 预留宽度，Win11 空间不足时显示图标或浮在任务栏上方</div>
                 </div>
                 <div className="setting-actions">
                   {settings.taskbarStripEnabled && settings.taskbarStripWidth !== 188 && (

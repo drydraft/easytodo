@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { api } from '../api';
 import {
+  BrandMark,
   IconAiCheck,
   IconCheck,
   IconChevronLeft,
@@ -23,6 +24,7 @@ export function TaskbarStripView() {
   const [openTodos, setOpenTodos] = useState<Todo[]>([]);
   const [index, setIndex] = useState(0);
   const [isLight, setIsLight] = useState(false);
+  const [isFloating, setIsFloating] = useState(false);
   const [flash, setFlash] = useState<FlashState | null>(null);
   const [isResizing, setIsResizing] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
@@ -66,7 +68,21 @@ export function TaskbarStripView() {
     refresh();
     api.getTaskbarTheme().then(setIsLight).catch(() => {});
 
+    // Register first. An intervening move takes priority over the startup snapshot.
+    let ignoreInitialPosition = false;
+    const floatingListener = listen<boolean>('taskbar-floating', (ev) => {
+      ignoreInitialPosition = true;
+      setIsFloating(ev.payload);
+    });
+    floatingListener
+      .then(() => api.getTaskbarFloating())
+      .then((floating) => {
+        if (!ignoreInitialPosition) setIsFloating(floating);
+      })
+      .catch(() => {});
+
     const unlisteners = [
+      floatingListener,
       listen('todos-changed', () => {
         refresh();
       }),
@@ -94,6 +110,7 @@ export function TaskbarStripView() {
     ];
 
     return () => {
+      ignoreInitialPosition = true;
       if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
       unlisteners.forEach((p) => p.then((u) => u()));
     };
@@ -243,7 +260,7 @@ export function TaskbarStripView() {
       : '左边缘拖拽调宽（双击还原）· 滚轮切换 · 左键聚焦或收起 · 右键菜单';
 
   return (
-    <div className={`tb-root ${isLight ? 'is-light' : ''}`}>
+    <div className={`tb-root ${isLight ? 'is-light' : ''} ${isFloating ? 'is-floating' : ''}`}>
       <div
         ref={stripRef}
         className={`tb-strip ${
@@ -281,6 +298,9 @@ export function TaskbarStripView() {
           if (flash) scheduleFlashClear(1400);
         }}
       >
+        <span className="tb-compact" title={displayTitle} aria-hidden="true">
+          <BrandMark size={22} />
+        </span>
         <div
           className="tb-resize-handle"
           role="separator"

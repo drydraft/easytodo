@@ -9,7 +9,7 @@
 零内置模型 · 零 API Key · 任务栏透明待办条 · 原生 MCP & Skill 双向联动
 
 [![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011-0A8155?style=flat-square&logo=windows&logoColor=white)](https://github.com/drydraft/easytodo/releases)
-[![Release](https://img.shields.io/badge/Version-v1.0.4-10B276?style=flat-square)](https://github.com/drydraft/easytodo/releases)
+[![Release](https://img.shields.io/badge/Version-v1.0.5-10B276?style=flat-square)](https://github.com/drydraft/easytodo/releases)
 [![Stack](https://img.shields.io/badge/Tauri%20v2-Rust%20%2B%20React-181B22?style=flat-square)](docs/ARCHITECTURE.md)
 [![MCP](https://img.shields.io/badge/MCP-29%20Integrations-10B276?style=flat-square)](docs/AI_INTEGRATION.md)
 [![License](https://img.shields.io/badge/License-MIT-4D5856?style=flat-square)](LICENSE)
@@ -87,7 +87,7 @@ T3 Code 是能接入 Codex、Claude Code 等多家智能体的桌面编排应用
 
 ### 1. 任务栏透明待办条
 
-Windows 10 经典任务栏会为待办条缩短任务按钮区，关闭时还原。Windows 11 优先在托盘左侧显示，空间变小时自动缩窄。如果右侧放不下，会尝试移到居中的「开始」按钮左侧，右侧有空间后自动移回。没有足够的安全空隙、全屏、任务栏隐藏或竖置时暂时收起。可随时从系统托盘或用快捷键打开待办面板。
+Windows 10 经典任务栏会为待办条缩短任务按钮区，关闭时还原。Windows 11 优先在托盘左侧显示，空间变小时自动缩窄。放不下文字时显示可点击的 EasyTodo 图标，连图标也放不下或无法确认空隙时，完整待办条贴在任务栏上方。腾出空间后自动归位。全屏、任务栏隐藏或竖置时暂时收起。可随时从系统托盘或用快捷键打开待办面板。
 
 | 操作 | 效果 |
 | :--- | :--- |

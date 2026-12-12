@@ -2575,6 +2575,48 @@
     background: rgba(16, 178, 118, 0.14);
     color: #0A8155;
   }
+  .tb-root.is-floating .tb-strip {
+    transition: none;
+    background: #202624;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+  }
+  .tb-root.is-floating.is-light .tb-strip {
+    background: #FAFCFB;
+    box-shadow: inset 0 0 0 1px rgba(17, 22, 21, 0.18);
+  }
+  .tb-compact {
+    display: none;
+  }
+  @media (width < 150px) {
+    .tb-strip .tb-counter,
+    .tb-strip:hover .tb-step-controls,
+    .tb-strip .tb-ai-badge {
+      display: none;
+    }
+    .tb-strip {
+      gap: 4px;
+      padding-inline-end: 5px;
+    }
+  }
+  /* The native icon window is 24–32 DIP. Give every pixel to the launcher,
+     including the area normally used by the resize handle and checkbox. */
+  @media (width < 80px) {
+    .tb-root, .tb-strip {
+      padding: 0;
+    }
+    .tb-strip {
+      block-size: 100%;
+    }
+    .tb-root .tb-strip > :not(.tb-compact) {
+      display: none;
+    }
+    .tb-compact {
+      display: grid;
+      place-items: center;
+      inline-size: 100%;
+      block-size: 100%;
+    }
+  }
 
   /* ------------------------------------------------------------------------
      VIEW 3: LINEAR SPLIT-ACTION TOAST (396 x 116 transparent host)
