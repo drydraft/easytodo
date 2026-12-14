@@ -32,3 +32,42 @@ export function expandedStageHeight({ locked, natural, max, openCount, allowGrow
   const height = Math.min(max, allowGrow ? Math.max(locked ?? 0, natural) : locked ?? natural);
   return { height, locked: height };
 }
+
+export function projectSuggestStageFloor(count: number, filterBarHeight: number): number {
+  if (count <= 0) return 0;
+  // 4px gap below quick-add + 10px container padding/border + 22px header + 29px per row + 7px clearance
+  const needed = 43 + count * 29;
+  return Math.max(0, needed - filterBarHeight);
+}
+
+/**
+ * Insert a newly created todo at its exact SQLite sort position:
+ * `ORDER BY pinned DESC, sort_order ASC, created_at DESC` puts unpinned creations
+ * right after any pinned items (and pinned creations at index 0).
+ */
+export function insertTodoInSortOrder<T extends { pinned: boolean }>(list: readonly T[], todo: T): T[] {
+  if (todo.pinned) {
+    return [todo, ...list];
+  }
+  const firstUnpinned = list.findIndex((item) => !item.pinned);
+  if (firstUnpinned === -1) {
+    return [...list, todo];
+  }
+  return [...list.slice(0, firstUnpinned), todo, ...list.slice(firstUnpinned)];
+}
+
+export function filterOpenTodos<T extends { id: string; project: string | null }>(
+  open: readonly T[],
+  filter: string,
+  featuredTodoId: string | null,
+): T[] {
+  const filtered = open.filter((t) => {
+    if (filter === '__all__') return true;
+    if (filter === '__none__') return !t.project;
+    return t.project === filter;
+  });
+  if (!featuredTodoId) return filtered;
+  const idx = filtered.findIndex((t) => t.id === featuredTodoId);
+  if (idx <= 0) return filtered;
+  return [filtered[idx], ...filtered.slice(0, idx), ...filtered.slice(idx + 1)];
+}

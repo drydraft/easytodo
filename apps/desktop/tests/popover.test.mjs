@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { expandedStageHeight, pruneHiddenUndos } from '../src/views/popoverLayout.ts';
+import {
+  expandedStageHeight,
+  filterOpenTodos,
+  insertTodoInSortOrder,
+  projectSuggestStageFloor,
+  pruneHiddenUndos,
+} from '../src/views/popoverLayout.ts';
 import { playTodoCardChoreography } from '../src/utils/halftoneWave.ts';
 
 const single = { locked: 76, natural: 139, max: 418, openCount: 0, allowGrow: false };
@@ -34,6 +40,40 @@ test('the expanded stage still holds the pointer target when tasks remain or con
   assert.equal(expandedStageHeight({ ...single, openCount: 2 }).height, 76);
   assert.equal(expandedStageHeight({ ...single, locked: 260 }).height, 260);
   assert.equal(expandedStageHeight({ ...single, openCount: 2, allowGrow: true }).height, 139);
+});
+
+test('inline editing and filtered empty states never pollute the locked base height', () => {
+  const base = expandedStageHeight({ locked: null, natural: 128, max: 383, openCount: 2, allowGrow: false });
+  assert.equal(base.locked, 128);
+  // Collapsing inline details returns to 128 because baseNaturalH excludes the open editor
+  const afterClose = expandedStageHeight({ locked: base.locked, natural: 128, max: 383, openCount: 2, allowGrow: false });
+  assert.equal(afterClose.height, 128);
+  // Empty filtered tab grows temporarily without overwriting locked base height
+  const filteredEmpty = expandedStageHeight({ locked: base.locked, natural: 133, max: 383, openCount: 0, allowGrow: false });
+  assert.equal(filteredEmpty.height, 133);
+  assert.equal(filteredEmpty.locked, 128);
+});
+
+test('projectSuggestStageFloor sizes #project dropdown cleanly without inflating 1-2 project panels', () => {
+  assert.equal(projectSuggestStageFloor(0, 34), 0);
+  assert.equal(projectSuggestStageFloor(1, 34), 38);
+  assert.equal(projectSuggestStageFloor(2, 34), 67);
+  assert.equal(projectSuggestStageFloor(5, 34), 154);
+  assert.equal(projectSuggestStageFloor(5, 0), 188);
+});
+
+test('insertTodoInSortOrder lands unpinned new items directly after pinned cards', () => {
+  const open = [
+    { id: 'p1', pinned: true, project: 'a' },
+    { id: 'p2', pinned: true, project: 'b' },
+    { id: 'u1', pinned: false, project: 'a' },
+  ];
+  const created = { id: 'new', pinned: false, project: 'b' };
+  const next = insertTodoInSortOrder(open, created);
+  assert.deepEqual(next.map((t) => t.id), ['p1', 'p2', 'new', 'u1']);
+  // Filtered view reflects exact visible target index after pinned items in that project
+  assert.deepEqual(filterOpenTodos(next, 'b', null).map((t) => t.id), ['p2', 'new']);
+  assert.deepEqual(filterOpenTodos(next, '__all__', null).map((t) => t.id), ['p1', 'p2', 'new', 'u1']);
 });
 
 function playCard(t, direction, reduced = false) {

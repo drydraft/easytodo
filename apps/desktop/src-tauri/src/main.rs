@@ -21,7 +21,7 @@ use easytodo_core::{
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
@@ -42,6 +42,13 @@ const POPOVER_H: f64 = 566.0;
 const TOAST_W: f64 = 396.0;
 const TOAST_H: f64 = 116.0;
 
+struct PopoverHitState {
+    visible: bool,
+    rect: Option<win32_taskbar::HitRectLogical>,
+    pointer_locked: bool,
+    ignoring: bool,
+}
+
 struct AppState {
     store: Mutex<TodoStore>,
     settings: Mutex<AppSettings>,
@@ -54,6 +61,8 @@ struct AppState {
     taskbar_light: AtomicBool,
     taskbar_floating: AtomicBool,
     unread_tray: AtomicBool,
+    popover_hit: Mutex<PopoverHitState>,
+    popover_hit_cv: Condvar,
     tray_strip_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
     tray_mute_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
     tray_update_item: Mutex<Option<MenuItem<tauri::Wry>>>,
@@ -118,8 +127,89 @@ fn emit_todos_changed(app: &AppHandle) {
     let _ = app.emit("todos-changed", ());
 }
 
+fn sync_popover_hit_testing(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let (visible, rect, pointer_locked, prev_ignoring) = {
+        let Ok(guard) = state.popover_hit.lock() else {
+            return;
+        };
+        (guard.visible, guard.rect, guard.pointer_locked, guard.ignoring)
+    };
+    if !visible {
+        return;
+    }
+    let Some(win) = app.get_webview_window("popover") else {
+        return;
+    };
+    if !win.is_visible().unwrap_or(false) {
+        return;
+    }
+    let Some(hwnd) = hwnd_of(&win) else {
+        return;
+    };
+    let Some(win_rect) = win32_taskbar::window_screen_rect(hwnd) else {
+        return;
+    };
+    let Some(cursor) = win32_taskbar::cursor_screen_pos() else {
+        return;
+    };
+    let scale = win.scale_factor().unwrap_or(1.0);
+    let btn_down = win32_taskbar::is_pointer_button_down();
+    let should_ignore = win32_taskbar::should_ignore_popover_cursor(
+        win_rect,
+        scale,
+        rect,
+        cursor,
+        pointer_locked,
+        btn_down,
+        prev_ignoring,
+    );
+    if should_ignore == prev_ignoring {
+        return;
+    }
+
+    {
+        let Ok(mut guard) = state.popover_hit.lock() else {
+            return;
+        };
+        if !guard.visible || guard.ignoring != prev_ignoring {
+            return;
+        }
+        guard.ignoring = should_ignore;
+    }
+
+    let app_main = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let state = app_main.state::<AppState>();
+        let still_matches = state
+            .popover_hit
+            .lock()
+            .map(|g| g.visible && g.ignoring == should_ignore)
+            .unwrap_or(false);
+        if !still_matches {
+            return;
+        }
+        if let Some(pop) = app_main.get_webview_window("popover") {
+            if pop.is_visible().unwrap_or(false) {
+                let _ = pop.set_ignore_cursor_events(should_ignore);
+                if should_ignore {
+                    let _ = pop.emit("popover-cursor-outside", ());
+                }
+            }
+        }
+    });
+}
+
 fn show_popover(app: &AppHandle, focus_quick_input: bool) {
     if let Some(win) = app.get_webview_window("popover") {
+        let state = app.state::<AppState>();
+        if let Ok(mut hit) = state.popover_hit.lock() {
+            hit.visible = true;
+            hit.pointer_locked = false;
+            hit.ignoring = false;
+        }
+        state.popover_hit_cv.notify_all();
+        let _ = win.set_ignore_cursor_events(false);
         let scale = win.scale_factor().unwrap_or(1.0);
         if let Some(hwnd) = hwnd_of(&win) {
             win32_taskbar::position_popover_above_tray(hwnd, scale, POPOVER_W, POPOVER_H);
@@ -130,6 +220,7 @@ fn show_popover(app: &AppHandle, focus_quick_input: bool) {
         if focus_quick_input {
             let _ = win.emit("popover-opened", ());
         }
+        sync_popover_hit_testing(app);
     }
 }
 
@@ -138,8 +229,16 @@ fn hide_popover_internal(app: &AppHandle) {
     if let Ok(mut key) = state.active_focus_key.lock() {
         *key = None;
     }
+    if let Ok(mut hit) = state.popover_hit.lock() {
+        hit.visible = false;
+        hit.rect = None;
+        hit.pointer_locked = false;
+        hit.ignoring = false;
+    }
+    state.popover_hit_cv.notify_all();
     if let Some(win) = app.get_webview_window("popover") {
         let _ = win.hide();
+        let _ = win.set_ignore_cursor_events(false);
         let _ = win.emit("popover-clear-focus", ());
     }
 }
@@ -180,6 +279,7 @@ fn graceful_quit(app: AppHandle) {
     if state.quitting.swap(true, Ordering::SeqCst) {
         return;
     }
+    state.popover_hit_cv.notify_all();
     // Hard watchdog fallback so a stalled WebView2 teardown can never block user exit
     std::thread::spawn(|| {
         std::thread::sleep(Duration::from_millis(1200));
@@ -804,6 +904,37 @@ fn sync_active_focus_key(state: State<'_, AppState>, key: Option<String>) {
 }
 
 #[tauri::command]
+fn update_popover_hit_rect(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    left: f64,
+    top: f64,
+    right: f64,
+    bottom: f64,
+    pointer_locked: bool,
+) {
+    if !left.is_finite()
+        || !top.is_finite()
+        || !right.is_finite()
+        || !bottom.is_finite()
+        || right <= left
+        || bottom <= top
+    {
+        return;
+    }
+    if let Ok(mut hit) = state.popover_hit.lock() {
+        hit.rect = Some(win32_taskbar::HitRectLogical {
+            left,
+            top,
+            right,
+            bottom,
+        });
+        hit.pointer_locked = pointer_locked;
+    }
+    sync_popover_hit_testing(&app);
+}
+
+#[tauri::command]
 async fn hide_popover(app: AppHandle) -> Result<(), String> {
     hide_popover_internal(&app);
     Ok(())
@@ -1163,6 +1294,13 @@ fn main() {
             taskbar_light: AtomicBool::new(initial_taskbar_light),
             taskbar_floating: AtomicBool::new(false),
             unread_tray: AtomicBool::new(initial_unread),
+            popover_hit: Mutex::new(PopoverHitState {
+                visible: false,
+                rect: None,
+                pointer_locked: false,
+                ignoring: false,
+            }),
+            popover_hit_cv: Condvar::new(),
             tray_strip_item: Mutex::new(None),
             tray_mute_item: Mutex::new(None),
             tray_update_item: Mutex::new(None),
@@ -1183,6 +1321,7 @@ fn main() {
             commit_taskbar_strip_width,
             focus_todo_from_toast,
             sync_active_focus_key,
+            update_popover_hit_rect,
             hide_popover,
             hide_toast,
             take_pending_toast,
@@ -1350,6 +1489,30 @@ fn main() {
                             break;
                         }
                     }
+                })?;
+
+            // 6b. Event-driven popover cursor hit-test monitor (0% CPU when hidden; enables transparent click-through)
+            let hit_app = handle.clone();
+            std::thread::Builder::new()
+                .name("easytodo-popover-hit-monitor".into())
+                .spawn(move || loop {
+                    let state = hit_app.state::<AppState>();
+                    {
+                        let Ok(mut guard) = state.popover_hit.lock() else {
+                            break;
+                        };
+                        while !guard.visible && !state.quitting.load(Ordering::SeqCst) {
+                            let Ok(next) = state.popover_hit_cv.wait(guard) else {
+                                return;
+                            };
+                            guard = next;
+                        }
+                        if state.quitting.load(Ordering::SeqCst) {
+                            break;
+                        }
+                    }
+                    sync_popover_hit_testing(&hit_app);
+                    std::thread::sleep(Duration::from_millis(12));
                 })?;
 
             // 7. Silent startup GitHub Release update check (delayed 10s so startup stays instant)

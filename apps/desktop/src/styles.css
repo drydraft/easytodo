@@ -68,7 +68,16 @@
     --radius-xs: 4px;
     --radius-sm: 6px;
     --radius-md: 8px;
+    --radius-card: 10px;
     --radius-lg: 11px;
+
+    @supports (corner-shape: squircle) {
+      --radius-xs: 6px;
+      --radius-sm: 9px;
+      --radius-md: 13px;
+      --radius-card: 18px;
+      --radius-lg: 20px;
+    }
 
     /* Strict Alignment Rails */
     --rail-pop: 14px;
@@ -93,16 +102,16 @@
     --veil-delete-bg-light: rgba(217, 68, 68, 0.12);
     --err-glow-light: rgba(217, 68, 68, 0.38);
 
-    --border-window-light: rgba(15, 23, 21, 0.14);
-    --border-card-light: rgba(15, 23, 21, 0.10);
+    --border-window-light: rgba(15, 23, 21, 0.13);
+    --border-card-light: rgba(15, 23, 21, 0.085);
     --border-card-back-light: rgba(15, 23, 21, 0.11);
     --border-subtle-light: rgba(15, 23, 21, 0.08);
     --border-hairline-light: rgba(15, 23, 21, 0.055);
     --border-strong-light: rgba(15, 23, 21, 0.16);
 
     --text-primary-light: #111615;
-    --text-secondary-light: #4D5856;
-    --text-muted-light: #7E8A87;
+    --text-secondary-light: #414C49;
+    --text-muted-light: #5D6B68;
 
     --brand-light: #10B276;
     --brand-hover-light: #0D9B67;
@@ -130,7 +139,23 @@
     --deck-shadow-expanded-light: 0 1.5px 4px rgba(15, 23, 21, 0.04), 0 1px 2px rgba(15, 23, 21, 0.03);
     --card-hover-shadow-light: 0 6px 16px rgba(15, 23, 21, 0.085), 0 1px 3px rgba(15, 23, 21, 0.05);
     --card-sheen-light: rgba(16, 178, 118, 0.075);
-    --card-rim-light: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+    --card-rim-light: inset 0 1px 0 rgba(255, 255, 255, 0.96), inset 0 -0.5px 0 rgba(255, 255, 255, 0.50), inset 0 0 0 0.8px rgba(255, 255, 255, 0.58);
+    --card-glass-bg-light: rgba(255, 255, 255, 0.58);
+    --card-glass-hover-light: rgba(255, 255, 255, 0.80);
+    --card-glass-selected-light: rgba(232, 248, 242, 0.78);
+    --card-sheen-grad-light: linear-gradient(155deg, rgba(255, 255, 255, 0.44), rgba(255, 255, 255, 0.05) 60%);
+    --stage-ambient-light:
+      radial-gradient(ellipse 82% 58% at 14% 12%, rgba(16, 178, 118, 0.11), transparent 64%),
+      radial-gradient(ellipse 75% 60% at 88% 86%, rgba(56, 189, 248, 0.085), transparent 62%),
+      #F1F5F4;
+    --glass-shell-light: var(--surface-canvas-light);
+    --glass-chrome-light: var(--surface-chrome-light);
+    --glass-card-light: linear-gradient(155deg, rgba(255, 255, 255, 0.88) 0%, rgba(246, 250, 249, 0.80) 54%, rgba(255, 255, 255, 0.84) 100%);
+    --glass-card-hover-light: linear-gradient(155deg, rgba(255, 255, 255, 0.95) 0%, rgba(249, 252, 251, 0.88) 54%, rgba(255, 255, 255, 0.92) 100%);
+    --glass-overlay-light: rgba(255, 255, 255, 0.82);
+    --glass-sheet-light: rgba(252, 253, 253, 0.92);
+    --glass-done-light: transparent;
+    --glass-shell-rim-light: inset 0 1px 0 rgba(255, 255, 255, 0.94);
     --checkbox-border-light: #8A9693;
     --switch-track-light: #B8C2BF;
     --scrollbar-thumb-light: #7B8784;
@@ -170,8 +195,8 @@
     --border-strong-dark: rgba(255, 255, 255, 0.16);
 
     --text-primary-dark: #EFF3F2;
-    --text-secondary-dark: #9BA5A2;
-    --text-muted-dark: #6C7673;
+    --text-secondary-dark: #A1ABA8;
+    --text-muted-dark: #7E8A87;
 
     --brand-dark: #10B276;
     --brand-hover-dark: #1CC485;
@@ -199,7 +224,23 @@
     --deck-shadow-expanded-dark: 0 2px 6px rgba(0, 0, 0, 0.18), 0 1px 2px rgba(0, 0, 0, 0.14);
     --card-hover-shadow-dark: 0 6px 18px rgba(0, 0, 0, 0.34), 0 1px 3px rgba(0, 0, 0, 0.22);
     --card-sheen-dark: rgba(58, 211, 154, 0.10);
-    --card-rim-dark: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    --card-rim-dark: inset 0 1px 0 rgba(255, 255, 255, 0.11), inset 0 0 0 0.6px rgba(255, 255, 255, 0.05);
+    --card-glass-bg-dark: rgba(34, 41, 44, 0.62);
+    --card-glass-hover-dark: rgba(42, 50, 54, 0.80);
+    --card-glass-selected-dark: rgba(22, 49, 41, 0.78);
+    --card-sheen-grad-dark: linear-gradient(155deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.01) 60%);
+    --stage-ambient-dark:
+      radial-gradient(ellipse 82% 58% at 14% 12%, rgba(16, 178, 118, 0.14), transparent 64%),
+      radial-gradient(ellipse 75% 60% at 88% 86%, rgba(56, 189, 248, 0.09), transparent 62%),
+      #111516;
+    --glass-shell-dark: var(--surface-canvas-dark);
+    --glass-chrome-dark: var(--surface-chrome-dark);
+    --glass-card-dark: linear-gradient(155deg, rgba(34, 41, 44, 0.84) 0%, rgba(25, 31, 33, 0.78) 54%, rgba(30, 36, 39, 0.82) 100%);
+    --glass-card-hover-dark: linear-gradient(155deg, rgba(40, 48, 52, 0.90) 0%, rgba(30, 36, 39, 0.84) 54%, rgba(36, 43, 46, 0.88) 100%);
+    --glass-overlay-dark: rgba(26, 31, 33, 0.82);
+    --glass-sheet-dark: rgba(20, 24, 26, 0.90);
+    --glass-done-dark: transparent;
+    --glass-shell-rim-dark: inset 0 1px 0 rgba(255, 255, 255, 0.09);
     --checkbox-border-dark: #5B6562;
     --switch-track-dark: #38403E;
     --scrollbar-thumb-dark: #687370;
@@ -270,6 +311,22 @@
     --card-hover-shadow: var(--card-hover-shadow-light);
     --card-sheen: var(--card-sheen-light);
     --card-rim: var(--card-rim-light);
+    --glass-shell: var(--glass-shell-light);
+    --glass-chrome: var(--glass-chrome-light);
+    --glass-card: var(--glass-card-light);
+    --glass-card-hover: var(--glass-card-hover-light);
+    --card-glass-bg: var(--card-glass-bg-light);
+    --card-glass-hover: var(--card-glass-hover-light);
+    --card-glass-selected: var(--card-glass-selected-light);
+    --card-sheen-grad: var(--card-sheen-grad-light);
+    --stage-ambient: var(--stage-ambient-light);
+    --glass-overlay: var(--glass-overlay-light);
+    --glass-sheet: var(--glass-sheet-light);
+    --glass-done: var(--glass-done-light);
+    --glass-shell-rim: var(--glass-shell-rim-light);
+    --glass-blur-card: blur(22px) saturate(1.45);
+    --glass-blur-chrome: blur(18px) saturate(1.3);
+    --glass-blur-overlay: blur(24px) saturate(1.5);
     --checkbox-border: var(--checkbox-border-light);
     --switch-track: var(--switch-track-light);
     --scrollbar-thumb: var(--scrollbar-thumb-light);
@@ -339,6 +396,19 @@
       --card-hover-shadow: var(--card-hover-shadow-dark);
       --card-sheen: var(--card-sheen-dark);
       --card-rim: var(--card-rim-dark);
+      --glass-shell: var(--glass-shell-dark);
+      --glass-chrome: var(--glass-chrome-dark);
+      --glass-card: var(--glass-card-dark);
+      --glass-card-hover: var(--glass-card-hover-dark);
+      --card-glass-bg: var(--card-glass-bg-dark);
+      --card-glass-hover: var(--card-glass-hover-dark);
+      --card-glass-selected: var(--card-glass-selected-dark);
+      --card-sheen-grad: var(--card-sheen-grad-dark);
+      --stage-ambient: var(--stage-ambient-dark);
+      --glass-overlay: var(--glass-overlay-dark);
+      --glass-sheet: var(--glass-sheet-dark);
+      --glass-done: var(--glass-done-dark);
+      --glass-shell-rim: var(--glass-shell-rim-dark);
       --checkbox-border: var(--checkbox-border-dark);
       --switch-track: var(--switch-track-dark);
       --scrollbar-thumb: var(--scrollbar-thumb-dark);
@@ -399,6 +469,9 @@
       --switch-track: light-dark(var(--switch-track-light), var(--switch-track-dark));
       --scrollbar-thumb: light-dark(var(--scrollbar-thumb-light), var(--scrollbar-thumb-dark));
       --card-sheen: light-dark(var(--card-sheen-light), var(--card-sheen-dark));
+      --glass-chrome: light-dark(var(--glass-chrome-light), var(--glass-chrome-dark));
+      --glass-overlay: light-dark(var(--glass-overlay-light), var(--glass-overlay-dark));
+      --glass-sheet: light-dark(var(--glass-sheet-light), var(--glass-sheet-dark));
       --mark-p1-start: light-dark(var(--mark-p1-start-light), var(--mark-p1-start-dark));
       --mark-p1-end: light-dark(var(--mark-p1-end-light), var(--mark-p1-end-dark));
       --mark-p2-start: light-dark(var(--mark-p2-start-light), var(--mark-p2-start-dark));
@@ -413,7 +486,7 @@
     accent-color: var(--brand);
   }
 
-  /* Shadow non-color override for explicit dark theme */
+  /* Non-color gradient/shadow overrides for explicit dark & light themes */
   :root:has(> head > meta[name="color-scheme"][content="dark"]),
   :root[data-theme="dark"] {
     --control-shadow: var(--control-shadow-dark);
@@ -422,6 +495,16 @@
     --deck-shadow-expanded: var(--deck-shadow-expanded-dark);
     --card-hover-shadow: var(--card-hover-shadow-dark);
     --card-rim: var(--card-rim-dark);
+    --glass-shell: var(--glass-shell-dark);
+    --card-glass-bg: var(--card-glass-bg-dark);
+    --card-glass-hover: var(--card-glass-hover-dark);
+    --card-glass-selected: var(--card-glass-selected-dark);
+    --card-sheen-grad: var(--card-sheen-grad-dark);
+    --stage-ambient: var(--stage-ambient-dark);
+    --glass-card: var(--glass-card-dark);
+    --glass-card-hover: var(--glass-card-hover-dark);
+    --glass-done: var(--glass-done-dark);
+    --glass-shell-rim: var(--glass-shell-rim-dark);
   }
   :root:has(> head > meta[name="color-scheme"][content="light"]),
   :root[data-theme="light"] {
@@ -431,6 +514,36 @@
     --deck-shadow-expanded: var(--deck-shadow-expanded-light);
     --card-hover-shadow: var(--card-hover-shadow-light);
     --card-rim: var(--card-rim-light);
+    --card-glass-bg: var(--card-glass-bg-light);
+    --card-glass-hover: var(--card-glass-hover-light);
+    --card-glass-selected: var(--card-glass-selected-light);
+    --card-sheen-grad: var(--card-sheen-grad-light);
+    --stage-ambient: var(--stage-ambient-light);
+    --glass-shell: var(--glass-shell-light);
+    --glass-card: var(--glass-card-light);
+    --glass-card-hover: var(--glass-card-hover-light);
+    --glass-done: var(--glass-done-light);
+    --glass-shell-rim: var(--glass-shell-rim-light);
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    :root {
+      --glass-blur-card: none;
+      --glass-blur-chrome: none;
+      --glass-blur-overlay: none;
+      --card-glass-bg: var(--surface-card);
+      --card-glass-hover: var(--surface-elevated);
+      --card-glass-selected: var(--surface-selected);
+      --card-sheen-grad: none;
+      --stage-ambient: var(--surface-chrome);
+      --glass-shell: var(--surface-canvas);
+      --glass-chrome: var(--surface-chrome);
+      --glass-card: var(--surface-card);
+      --glass-card-hover: var(--surface-elevated);
+      --glass-overlay: var(--surface-elevated);
+      --glass-sheet: var(--surface-canvas);
+      --glass-done: transparent;
+    }
   }
 
   /* High-Contrast / Forced Colors Accessibility */
@@ -448,6 +561,21 @@
       --brand: Highlight;
       --brand-text: Highlight;
       --drop-marker-color: Highlight;
+      --glass-blur-card: none;
+      --glass-blur-chrome: none;
+      --glass-blur-overlay: none;
+      --card-glass-bg: Canvas;
+      --card-glass-hover: Canvas;
+      --card-glass-selected: Canvas;
+      --card-sheen-grad: none;
+      --stage-ambient: Canvas;
+      --glass-shell: Canvas;
+      --glass-chrome: Canvas;
+      --glass-card: Canvas;
+      --glass-card-hover: Canvas;
+      --glass-overlay: Canvas;
+      --glass-sheet: Canvas;
+      --glass-done: Canvas;
     }
   }
 }
@@ -653,6 +781,7 @@
     inline-size: 26px;
     block-size: 26px;
     border-radius: var(--radius-sm);
+    corner-shape: squircle;
     display: inline-grid;
     place-items: center;
     cursor: pointer;
@@ -694,6 +823,7 @@
     block-size: 28px;
     padding-inline: 10px;
     border-radius: var(--radius-sm);
+    corner-shape: squircle;
     font-size: 12px;
     font-weight: 500;
     line-height: 1;
@@ -789,7 +919,8 @@
     aspect-ratio: 1;
     margin: 0;
     border: 1.5px solid var(--checkbox-border);
-    border-radius: 4.5px;
+    border-radius: var(--radius-xs);
+    corner-shape: squircle;
     background: transparent;
     cursor: pointer;
     transition: border-color 120ms var(--ease), background-color 120ms var(--ease);
@@ -887,7 +1018,8 @@
     padding: 2px;
     background: var(--surface-subtle);
     border: 1px solid var(--border-subtle);
-    border-radius: 7px;
+    border-radius: var(--radius-sm);
+    corner-shape: squircle;
     gap: 1px;
   }
   .seg-btn {
@@ -898,7 +1030,8 @@
     font-weight: 450;
     color: var(--text-secondary);
     padding: 3px 9px;
-    border-radius: 5px;
+    border-radius: var(--radius-xs);
+    corner-shape: squircle;
     cursor: pointer;
     line-height: 1.35;
     white-space: nowrap;
@@ -927,6 +1060,7 @@
     inline-size: 28px;
     block-size: 26px;
     border-radius: var(--radius-sm);
+    corner-shape: squircle;
     display: inline-grid;
     place-items: center;
     cursor: pointer;
@@ -996,7 +1130,8 @@
     background: var(--surface-canvas);
     border: 1px solid var(--border-window);
     border-radius: var(--radius-lg);
-    box-shadow: var(--pop-shell-shadow);
+    corner-shape: squircle;
+    box-shadow: var(--pop-shell-shadow), var(--glass-shell-rim);
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -1007,6 +1142,7 @@
     block-size: 44px;
     padding-inline: var(--rail-pop);
     border-bottom: 1px solid var(--border-subtle);
+    background: var(--surface-chrome);
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -1067,17 +1203,24 @@
   }
   .pop-tool-reveal {
     opacity: 0;
-    translate: 0 9px;
-    scale: 0.92;
+    translate: 0 5px;
+    scale: 0.94;
     visibility: hidden;
     pointer-events: none;
     transition:
-      opacity 150ms var(--ease),
-      translate 170ms var(--ease),
-      scale 170ms var(--ease),
-      visibility 170ms,
+      opacity 320ms cubic-bezier(0.22, 1, 0.36, 1),
+      translate 320ms cubic-bezier(0.22, 1, 0.36, 1),
+      scale 320ms cubic-bezier(0.22, 1, 0.36, 1),
+      visibility 320ms,
       background-color 120ms var(--ease),
       color 120ms var(--ease);
+    transition-timing-function:
+      linear(0, 0.059 7.1%, 0.186 14.3%, 0.331 21.4%, 0.470 28.6%, 0.591 35.7%, 0.692 42.9%, 0.774 50.0%, 0.838 57.1%, 0.887 64.3%, 0.924 71.4%, 0.952 78.6%, 0.973 85.7%, 0.989 92.9%, 1),
+      linear(0, 0.059 7.1%, 0.186 14.3%, 0.331 21.4%, 0.470 28.6%, 0.591 35.7%, 0.692 42.9%, 0.774 50.0%, 0.838 57.1%, 0.887 64.3%, 0.924 71.4%, 0.952 78.6%, 0.973 85.7%, 0.989 92.9%, 1),
+      linear(0, 0.059 7.1%, 0.186 14.3%, 0.331 21.4%, 0.470 28.6%, 0.591 35.7%, 0.692 42.9%, 0.774 50.0%, 0.838 57.1%, 0.887 64.3%, 0.924 71.4%, 0.952 78.6%, 0.973 85.7%, 0.989 92.9%, 1),
+      linear,
+      cubic-bezier(0.2, 0.8, 0.2, 1),
+      cubic-bezier(0.2, 0.8, 0.2, 1);
     transition-behavior: allow-discrete;
   }
   .pop-tool-reveal.is-revealed {
@@ -1087,12 +1230,19 @@
     visibility: visible;
     pointer-events: auto;
     transition:
-      opacity 260ms cubic-bezier(0.16, 1, 0.3, 1) calc(var(--tool-order, 0) * 55ms),
-      translate 320ms cubic-bezier(0.16, 1, 0.3, 1) calc(var(--tool-order, 0) * 55ms),
-      scale 300ms cubic-bezier(0.16, 1, 0.3, 1) calc(var(--tool-order, 0) * 55ms),
-      visibility 0ms linear calc(var(--tool-order, 0) * 55ms),
+      opacity 380ms cubic-bezier(0.22, 1, 0.36, 1),
+      translate 380ms cubic-bezier(0.22, 1, 0.36, 1),
+      scale 380ms cubic-bezier(0.22, 1, 0.36, 1),
+      visibility 0ms,
       background-color 120ms var(--ease),
       color 120ms var(--ease);
+    transition-timing-function:
+      linear(0, 0.071 7.1%, 0.216 14.3%, 0.375 21.4%, 0.520 28.6%, 0.642 35.7%, 0.740 42.9%, 0.815 50.0%, 0.871 57.1%, 0.913 64.3%, 0.944 71.4%, 0.966 78.6%, 0.981 85.7%, 0.992 92.9%, 1),
+      linear(0, 0.071 7.1%, 0.216 14.3%, 0.375 21.4%, 0.520 28.6%, 0.642 35.7%, 0.740 42.9%, 0.815 50.0%, 0.871 57.1%, 0.913 64.3%, 0.944 71.4%, 0.966 78.6%, 0.981 85.7%, 0.992 92.9%, 1),
+      linear(0, 0.071 7.1%, 0.216 14.3%, 0.375 21.4%, 0.520 28.6%, 0.642 35.7%, 0.740 42.9%, 0.815 50.0%, 0.871 57.1%, 0.913 64.3%, 0.944 71.4%, 0.966 78.6%, 0.981 85.7%, 0.992 92.9%, 1),
+      linear,
+      cubic-bezier(0.2, 0.8, 0.2, 1),
+      cubic-bezier(0.2, 0.8, 0.2, 1);
     transition-behavior: allow-discrete;
   }
 
@@ -1100,8 +1250,10 @@
   .quick-add-wrap {
     position: relative;
     flex-shrink: 0;
+    z-index: 25;
   }
   .quick-add {
+    position: relative;
     block-size: 42px;
     padding-inline: var(--rail-pop);
     border-bottom: 1px solid var(--border-subtle);
@@ -1111,19 +1263,52 @@
     background: var(--surface-canvas);
     transition: background-color 120ms var(--ease);
   }
+  .quick-add::after {
+    content: "";
+    position: absolute;
+    inset-inline: var(--rail-pop);
+    inset-block-end: -1px;
+    block-size: 2px;
+    border-radius: 999px;
+    background: linear-gradient(90deg, transparent, var(--brand) 38%, var(--brand-glow) 70%, transparent);
+    pointer-events: none;
+    opacity: 0;
+    transform: scaleX(0.25);
+    transform-origin: left center;
+    transition:
+      opacity 240ms cubic-bezier(0.16, 1, 0.3, 1),
+      transform 320ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .quick-add.is-committing::after {
+    opacity: 1;
+    transform: scaleX(1);
+  }
   .quick-suggest {
     position: absolute;
     inset-inline: var(--rail-pop);
     inset-block-start: calc(100% + 4px);
-    z-index: 20;
-    background: var(--surface-elevated);
+    z-index: 30;
+    background: var(--glass-overlay);
+    backdrop-filter: var(--glass-blur-overlay);
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-md);
-    box-shadow: 0 10px 24px rgba(8, 14, 12, 0.16), var(--control-shadow);
+    corner-shape: squircle;
+    box-shadow: 0 10px 26px rgba(8, 14, 12, 0.16), var(--card-rim);
     padding: 4px;
     display: flex;
     flex-direction: column;
     gap: 1px;
+    opacity: 1;
+    translate: 0 0;
+    transition:
+      opacity 180ms cubic-bezier(0.16, 1, 0.3, 1),
+      translate 200ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  @starting-style {
+    .quick-suggest {
+      opacity: 0;
+      translate: 0 -4px;
+    }
   }
   .quick-suggest-head {
     font-size: 10.5px;
@@ -1136,7 +1321,8 @@
     background: transparent;
     block-size: 28px;
     padding-inline: 8px;
-    border-radius: 5px;
+    border-radius: var(--radius-xs);
+    corner-shape: squircle;
     font-size: 12px;
     color: var(--text-secondary);
     display: flex;
@@ -1162,10 +1348,16 @@
   }
   .quick-add-icon {
     color: var(--text-muted);
-    transition: color 120ms var(--ease);
+    transition:
+      color 140ms var(--ease),
+      transform 260ms cubic-bezier(0.16, 1, 0.3, 1);
   }
-  .quick-add:focus-within .quick-add-icon {
+  .quick-add:focus-within .quick-add-icon,
+  .quick-add.is-committing .quick-add-icon {
     color: var(--brand);
+  }
+  .quick-add.is-committing .quick-add-icon {
+    transform: scale(1.18) rotate(90deg);
   }
   .quick-add-input {
     flex: 1;
@@ -1186,6 +1378,7 @@
     background: var(--brand-soft);
     padding: 1px 6px;
     border-radius: var(--radius-xs);
+    corner-shape: squircle;
     max-inline-size: 80px;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1199,7 +1392,8 @@
     color: var(--text-muted);
     inline-size: 24px;
     block-size: 22px;
-    border-radius: 5px;
+    border-radius: var(--radius-xs);
+    corner-shape: squircle;
     display: inline-grid;
     place-items: center;
     padding: 0;
@@ -1227,12 +1421,26 @@
     block-size: 34px;
     padding-inline: var(--rail-pop);
     border-bottom: 1px solid var(--border-hairline);
+    background: var(--surface-chrome);
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 10px;
     flex-shrink: 0;
+    overflow: hidden;
     contain: layout style paint;
+    transition:
+      block-size 340ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 260ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition-timing-function:
+      linear(0, 0.071 7.1%, 0.216 14.3%, 0.375 21.4%, 0.520 28.6%, 0.642 35.7%, 0.740 42.9%, 0.815 50.0%, 0.871 57.1%, 0.913 64.3%, 0.944 71.4%, 0.966 78.6%, 0.981 85.7%, 0.992 92.9%, 1),
+      linear(0, 0.071 7.1%, 0.216 14.3%, 0.375 21.4%, 0.520 28.6%, 0.642 35.7%, 0.740 42.9%, 0.815 50.0%, 0.871 57.1%, 0.913 64.3%, 0.944 71.4%, 0.966 78.6%, 0.981 85.7%, 0.992 92.9%, 1);
+  }
+  @starting-style {
+    .filter-bar-row {
+      block-size: 0;
+      opacity: 0;
+    }
   }
   .filter-bar {
     flex: 1;
@@ -1261,7 +1469,47 @@
     align-items: center;
     gap: 4px;
     white-space: nowrap;
-    transition: color 120ms var(--ease);
+    opacity: 1;
+    translate: 0 0;
+    scale: 1;
+    transition:
+      color 180ms var(--ease),
+      opacity 320ms cubic-bezier(0.22, 1, 0.36, 1),
+      translate 380ms cubic-bezier(0.22, 1, 0.36, 1),
+      scale 360ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition-timing-function:
+      cubic-bezier(0.2, 0.8, 0.2, 1),
+      linear(0, 0.078 7.1%, 0.236 14.3%, 0.403 21.4%, 0.552 28.6%, 0.674 35.7%, 0.768 42.9%, 0.839 50.0%, 0.891 57.1%, 0.928 64.3%, 0.954 71.4%, 0.972 78.6%, 0.985 85.7%, 0.994 92.9%, 1),
+      linear(0, 0.078 7.1%, 0.236 14.3%, 0.403 21.4%, 0.552 28.6%, 0.674 35.7%, 0.768 42.9%, 0.839 50.0%, 0.891 57.1%, 0.928 64.3%, 0.954 71.4%, 0.972 78.6%, 0.985 85.7%, 0.994 92.9%, 1),
+      linear(0, 0.078 7.1%, 0.236 14.3%, 0.403 21.4%, 0.552 28.6%, 0.674 35.7%, 0.768 42.9%, 0.839 50.0%, 0.891 57.1%, 0.928 64.3%, 0.954 71.4%, 0.972 78.6%, 0.985 85.7%, 0.994 92.9%, 1);
+  }
+  @starting-style {
+    .filter-tab {
+      opacity: 0;
+      translate: -6px 0;
+      scale: 0.94;
+    }
+  }
+  .filter-tab.is-new-project {
+    color: var(--brand-text);
+  }
+  .filter-tab.is-new-project::before {
+    content: "";
+    position: absolute;
+    inset-inline: -6px;
+    inset-block: 5px;
+    border-radius: var(--radius-xs);
+    corner-shape: squircle;
+    background: var(--brand-soft);
+    pointer-events: none;
+    z-index: -1;
+    opacity: 1;
+    transition: opacity 420ms var(--ease);
+  }
+  @starting-style {
+    .filter-tab.is-new-project::before {
+      opacity: 0;
+    }
   }
   .filter-tab:hover {
     color: var(--text-primary);
@@ -1293,19 +1541,39 @@
     cursor: grabbing !important;
   }
 
-  /* Adaptive Body Stage (Session-locked height; keep contain/transform off so fixed drop marker aligns 1:1) */
+  /* Adaptive Body Stage (Session-locked height; keep contain/transform/backdrop off so fixed drop marker aligns 1:1) */
   .popover-body-stage {
     position: relative;
     flex: 0 0 auto;
     overflow: hidden;
-    transition: block-size 520ms cubic-bezier(0.16, 1, 0.3, 1);
+    transition: block-size 380ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition-timing-function: linear(0, 0.071 7.1%, 0.216 14.3%, 0.375 21.4%, 0.520 28.6%, 0.642 35.7%, 0.740 42.9%, 0.815 50.0%, 0.871 57.1%, 0.913 64.3%, 0.944 71.4%, 0.966 78.6%, 0.981 85.7%, 0.992 92.9%, 1);
+  }
+  .popover-body-stage::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    background: var(--stage-ambient);
+    opacity: 0;
+    transition: opacity 380ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .popover-shell.is-expanded .popover-body-stage::before {
+    opacity: 1;
   }
   .popover-body-stage.is-compact {
-    transition: block-size 460ms cubic-bezier(0.32, 0.72, 0, 1);
+    transition: block-size 320ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition-timing-function: linear(0, 0.059 7.1%, 0.186 14.3%, 0.331 21.4%, 0.470 28.6%, 0.591 35.7%, 0.692 42.9%, 0.774 50.0%, 0.838 57.1%, 0.887 64.3%, 0.924 71.4%, 0.952 78.6%, 0.973 85.7%, 0.989 92.9%, 1);
+  }
+  .popover-body-stage.is-compact::before {
+    transition: opacity 320ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   /* Main Scroll List & Upward Stacked Card Deck */
   .pop-scroll {
+    position: relative;
+    z-index: 1;
     inline-size: 100%;
     block-size: 100%;
     overflow-x: hidden;
@@ -1376,10 +1644,27 @@
     transform: translate3d(0, 0, 0) scale(1);
     opacity: 1;
     transition:
-      transform 500ms cubic-bezier(0.16, 1, 0.3, 1),
-      opacity 340ms cubic-bezier(0.16, 1, 0.3, 1);
+      transform 380ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 380ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition-timing-function:
+      linear(0, 0.071 7.1%, 0.216 14.3%, 0.375 21.4%, 0.520 28.6%, 0.642 35.7%, 0.740 42.9%, 0.815 50.0%, 0.871 57.1%, 0.913 64.3%, 0.944 71.4%, 0.966 78.6%, 0.981 85.7%, 0.992 92.9%, 1),
+      linear(0, 0.071 7.1%, 0.216 14.3%, 0.375 21.4%, 0.520 28.6%, 0.642 35.7%, 0.740 42.9%, 0.815 50.0%, 0.871 57.1%, 0.913 64.3%, 0.944 71.4%, 0.966 78.6%, 0.981 85.7%, 0.992 92.9%, 1);
   }
-  .todo-deck.is-expanded > .todo-card-slot:last-child {
+  .todo-card-slot.is-entering-flight {
+    z-index: 65 !important;
+    will-change: transform, opacity;
+  }
+  .todo-card-slot.is-entering-flight .todo-item {
+    border-color: var(--brand-soft-border);
+    box-shadow:
+      0 10px 26px rgba(8, 14, 12, 0.16),
+      0 0 0 1px var(--brand-soft),
+      var(--card-rim);
+  }
+  .todo-card-slot.is-entering-flight .todo-item::before {
+    background: var(--brand);
+  }
+  .popover-shell.is-expanded .todo-deck.is-expanded > .todo-card-slot:last-child {
     margin-block-end: 4px;
   }
   /* Promote compositor layers strictly during active motion to keep idle GPU memory minimal */
@@ -1405,52 +1690,58 @@
   }
   .todo-deck.is-stacked:not(.is-peeking) > .todo-card-slot {
     transition:
-      transform 440ms cubic-bezier(0.32, 0.72, 0, 1),
-      opacity 300ms cubic-bezier(0.32, 0.72, 0, 1);
+      transform 320ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 320ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition-timing-function:
+      linear(0, 0.059 7.1%, 0.186 14.3%, 0.331 21.4%, 0.470 28.6%, 0.591 35.7%, 0.692 42.9%, 0.774 50.0%, 0.838 57.1%, 0.887 64.3%, 0.924 71.4%, 0.952 78.6%, 0.973 85.7%, 0.989 92.9%, 1),
+      linear(0, 0.059 7.1%, 0.186 14.3%, 0.331 21.4%, 0.470 28.6%, 0.591 35.7%, 0.692 42.9%, 0.774 50.0%, 0.838 57.1%, 0.887 64.3%, 0.924 71.4%, 0.952 78.6%, 0.973 85.7%, 0.989 92.9%, 1);
   }
   .todo-deck.is-peeking > .todo-card-slot {
     transition:
       transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
       opacity 200ms var(--ease);
+    transition-timing-function:
+      linear(0, 0.071 7.1%, 0.216 14.3%, 0.375 21.4%, 0.520 28.6%, 0.642 35.7%, 0.740 42.9%, 0.815 50.0%, 0.871 57.1%, 0.913 64.3%, 0.944 71.4%, 0.966 78.6%, 0.981 85.7%, 0.992 92.9%, 1),
+      cubic-bezier(0.2, 0.8, 0.2, 1);
   }
   .todo-deck.is-stacked > .todo-card-slot.is-stack-overflow {
     pointer-events: none;
   }
 
-  /* Capped stagger delays: JS custom property fallback overridden by native sibling-index() in @supports */
-  .todo-deck.is-staggering.is-expanded > .todo-card-slot {
-    transition-delay: calc((var(--sibling-index, 1) - 1) * 44ms);
-  }
+  /* Synchronized deck transitions (0ms stagger so cards, header tools, and stage expand/collapse together) */
+  .todo-deck.is-staggering.is-expanded > .todo-card-slot,
   .todo-deck.is-staggering.is-stacked:not(.is-peeking) > .todo-card-slot {
-    transition-delay: calc((var(--sibling-rev-index, 1) - 1) * 28ms);
-  }
-  @supports (transition-delay: calc(sibling-index() * 0.1s)) {
-    .todo-deck.is-staggering.is-expanded > .todo-card-slot {
-      transition-delay: calc(min(sibling-index() - 1, 6) * 44ms);
-    }
-    .todo-deck.is-staggering.is-stacked:not(.is-peeking) > .todo-card-slot {
-      transition-delay: calc(min(max(min(sibling-count(), 7) - sibling-index(), 0), 5) * 28ms);
-    }
+    transition-delay: 0ms;
   }
 
-  /* Card Surface (Focus outline lives on unmasked outer .todo-item; identity transforms keep stacking stable) */
+  /* Card Surface: crisp solid stacked card -> smoothly transitions to translucent frosted glass on expand */
   .todo-item {
     position: relative;
-    border-radius: 10px;
-    background: var(--surface-card);
+    border-radius: var(--radius-card);
+    corner-shape: squircle;
+    background-color: var(--surface-card);
+    background-image: none;
     border: 1px solid var(--border-card);
     box-shadow: var(--deck-shadow-expanded), var(--card-rim);
     contain: style;
     translate: 0px 0px;
     scale: 1;
     transition:
-      translate 220ms cubic-bezier(0.22, 1, 0.36, 1),
-      scale 220ms cubic-bezier(0.22, 1, 0.36, 1),
-      box-shadow 240ms cubic-bezier(0.22, 1, 0.36, 1),
-      border-color 160ms var(--ease),
-      background-color 160ms var(--ease);
+      translate 240ms cubic-bezier(0.22, 1, 0.36, 1),
+      scale 240ms cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 320ms cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 280ms cubic-bezier(0.22, 1, 0.36, 1),
+      background-color 360ms cubic-bezier(0.22, 1, 0.36, 1),
+      backdrop-filter 360ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .popover-shell.is-expanded .todo-deck.is-expanded .todo-item {
+    background-color: var(--card-glass-bg);
+    background-image: var(--card-sheen-grad);
+    backdrop-filter: var(--glass-blur-card);
+    box-shadow: 0 2px 10px rgba(15, 23, 21, 0.045), var(--card-rim);
   }
   .todo-deck.is-stacked > .todo-card-slot[data-rank="0"] .todo-item {
+    background-color: var(--surface-card);
     box-shadow: var(--deck-shadow-stacked), var(--card-rim);
     border-color: var(--border-window);
   }
@@ -1458,18 +1749,18 @@
     border-color: var(--brand-soft-border);
   }
   .todo-deck.is-stacked > .todo-card-slot[data-rank="1"] .todo-item {
-    background: var(--surface-card-back-1);
+    background-color: var(--surface-card-back-1);
     border-color: var(--border-card-back);
     box-shadow: 0 -1px 4px rgba(8, 14, 12, 0.05), var(--card-rim);
   }
   .todo-deck.is-stacked > .todo-card-slot:not([data-rank="0"]):not([data-rank="1"]) .todo-item {
-    background: var(--surface-card-back-2);
+    background-color: var(--surface-card-back-2);
     border-color: var(--border-subtle);
     box-shadow: 0 -1px 3px rgba(8, 14, 12, 0.04);
   }
   .todo-deck.is-stacked > .todo-card-slot:not([data-rank="0"]) .todo-row {
     opacity: 0;
-    transition: opacity 150ms var(--ease);
+    transition: opacity 320ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   /* Restrained tactile hover, cursor sheen & whisper-soft neighbor ripple (paused during deck flight & drag) */
@@ -1477,7 +1768,7 @@
     .todo-deck.is-expanded
     .todo-item:hover:not(.is-completing):not(.is-undoing):not(.is-deleting):not(.is-editing) {
     border-color: var(--brand-soft-border);
-    background: var(--surface-elevated);
+    background-color: var(--card-glass-hover);
     box-shadow: var(--card-hover-shadow), var(--card-rim);
     translate: var(--hover-tx, 0px) var(--hover-ty, -0.8px);
     scale: 1.003;
@@ -1509,7 +1800,7 @@
     opacity: 1;
     scale: 1.02;
     border-color: var(--brand-soft-border);
-    background: var(--surface-elevated);
+    background-color: var(--surface-elevated);
     box-shadow:
       0 12px 28px rgba(8, 14, 12, 0.22),
       0 2px 6px rgba(8, 14, 12, 0.10),
@@ -1520,13 +1811,14 @@
     outline-offset: 2px;
   }
 
+  .popover-shell.is-expanded .todo-deck.is-expanded .todo-item.is-editing,
+  .popover-shell.is-expanded .todo-deck.is-expanded .todo-item.is-selected,
+  .popover-shell.is-expanded .todo-deck.is-expanded .todo-item.is-focused,
   .todo-item.is-editing,
   .todo-item.is-selected,
   .todo-item.is-focused {
     border-color: var(--brand-soft-border);
-    background:
-      linear-gradient(var(--surface-selected), var(--surface-selected)),
-      var(--surface-card);
+    background-color: var(--card-glass-selected);
     outline: none;
   }
   .done-item.is-focused {
@@ -1536,8 +1828,8 @@
   .todo-item::before {
     content: "";
     position: absolute;
-    inset-inline-start: 0;
-    inset-block: 8px;
+    inset-inline-start: 0.5px;
+    inset-block: 10px;
     inline-size: 2.5px;
     border-radius: 999px;
     background: transparent;
@@ -1573,7 +1865,8 @@
 
   .todo-wipe-surface {
     position: relative;
-    border-radius: 9px;
+    border-radius: calc(var(--radius-card) - 1px);
+    corner-shape: inherit;
     overflow: visible;
   }
   .todo-wipe-surface::after {
@@ -1581,6 +1874,7 @@
     position: absolute;
     inset: 0;
     border-radius: inherit;
+    corner-shape: inherit;
     pointer-events: none;
     opacity: 0;
     background: radial-gradient(
@@ -1605,7 +1899,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    transition: opacity 280ms cubic-bezier(0.16, 1, 0.3, 1) 55ms;
+    transition: opacity 380ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   /* Dedicated Drag Handle (scoped touch-action: none + -webkit-user-select: none) */
@@ -1699,7 +1993,8 @@
   .todo-gray-veil {
     position: absolute;
     inset: 0;
-    border-radius: 8px;
+    border-radius: inherit;
+    corner-shape: inherit;
     background: var(--veil-bg);
     pointer-events: none;
     opacity: 0;
@@ -1853,10 +2148,25 @@
   .inline-editor {
     block-size: 0;
     overflow: hidden;
-    transition: block-size 220ms cubic-bezier(0.16, 1, 0.3, 1);
+    visibility: hidden;
+    transition:
+      block-size 320ms cubic-bezier(0.22, 1, 0.36, 1),
+      visibility 320ms;
+    transition-timing-function:
+      linear(0, 0.059 7.1%, 0.186 14.3%, 0.331 21.4%, 0.470 28.6%, 0.591 35.7%, 0.692 42.9%, 0.774 50.0%, 0.838 57.1%, 0.887 64.3%, 0.924 71.4%, 0.952 78.6%, 0.973 85.7%, 0.989 92.9%, 1),
+      linear;
+    transition-behavior: allow-discrete;
   }
   .todo-item.is-editing .inline-editor {
     block-size: auto;
+    visibility: visible;
+    transition:
+      block-size 380ms cubic-bezier(0.22, 1, 0.36, 1),
+      visibility 0ms;
+    transition-timing-function:
+      linear(0, 0.071 7.1%, 0.216 14.3%, 0.375 21.4%, 0.520 28.6%, 0.642 35.7%, 0.740 42.9%, 0.815 50.0%, 0.871 57.1%, 0.913 64.3%, 0.944 71.4%, 0.966 78.6%, 0.981 85.7%, 0.992 92.9%, 1),
+      linear;
+    transition-behavior: allow-discrete;
   }
   .inline-editor-inner {
     padding: 0 11px 10px 38px;
@@ -1865,14 +2175,16 @@
     gap: 6px;
   }
   .inline-card {
-    background: var(--surface-canvas);
+    background: var(--glass-card);
+    backdrop-filter: var(--glass-blur-card);
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-md);
+    corner-shape: squircle;
     padding: 8px 10px;
     display: flex;
     flex-direction: column;
     gap: 6px;
-    box-shadow: var(--control-shadow);
+    box-shadow: var(--control-shadow), var(--card-rim);
   }
   .inline-input,
   .inline-textarea {
@@ -1927,6 +2239,7 @@
     font-size: 11px;
     padding: 1px 6px;
     border-radius: var(--radius-xs);
+    corner-shape: squircle;
     cursor: pointer;
     transition: border-color 110ms var(--ease), color 110ms var(--ease), background-color 110ms var(--ease);
   }
@@ -1985,9 +2298,11 @@
     z-index: 25;
     padding: 7px 8px 7px 11px;
     border-radius: var(--radius-md);
-    background: var(--surface-elevated);
+    corner-shape: squircle;
+    background: var(--glass-overlay);
+    backdrop-filter: var(--glass-blur-overlay);
     border: 1px solid var(--border-strong);
-    box-shadow: 0 8px 24px rgba(8, 14, 12, 0.16), var(--control-shadow);
+    box-shadow: 0 8px 24px rgba(8, 14, 12, 0.16), var(--control-shadow), var(--card-rim);
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -2041,27 +2356,35 @@
     min-inline-size: 0;
   }
 
-  /* Today Done Section (smoothly flows in after cards unfurl, fades softly on collapse) */
+  /* Today Done Section (synchronized 0ms-delay iOS spring reveal/collapse with deck & header tools) */
   .today-done-section {
     padding-bottom: 10px;
     opacity: 1;
     translate: 0 0;
     visibility: visible;
     transition:
-      opacity 340ms cubic-bezier(0.16, 1, 0.3, 1) 110ms,
-      translate 380ms cubic-bezier(0.16, 1, 0.3, 1) 90ms,
-      visibility 340ms;
+      opacity 380ms cubic-bezier(0.22, 1, 0.36, 1),
+      translate 380ms cubic-bezier(0.22, 1, 0.36, 1),
+      visibility 380ms;
+    transition-timing-function:
+      linear(0, 0.071 7.1%, 0.216 14.3%, 0.375 21.4%, 0.520 28.6%, 0.642 35.7%, 0.740 42.9%, 0.815 50.0%, 0.871 57.1%, 0.913 64.3%, 0.944 71.4%, 0.966 78.6%, 0.981 85.7%, 0.992 92.9%, 1),
+      linear(0, 0.071 7.1%, 0.216 14.3%, 0.375 21.4%, 0.520 28.6%, 0.642 35.7%, 0.740 42.9%, 0.815 50.0%, 0.871 57.1%, 0.913 64.3%, 0.944 71.4%, 0.966 78.6%, 0.981 85.7%, 0.992 92.9%, 1),
+      linear;
     transition-behavior: allow-discrete;
   }
   .today-done-section.is-compact-hidden {
     opacity: 0;
-    translate: 0 8px;
+    translate: 0 6px;
     visibility: hidden;
     pointer-events: none;
     transition:
-      opacity 160ms var(--ease),
-      translate 180ms var(--ease),
-      visibility 160ms;
+      opacity 320ms cubic-bezier(0.22, 1, 0.36, 1),
+      translate 320ms cubic-bezier(0.22, 1, 0.36, 1),
+      visibility 320ms;
+    transition-timing-function:
+      linear(0, 0.059 7.1%, 0.186 14.3%, 0.331 21.4%, 0.470 28.6%, 0.591 35.7%, 0.692 42.9%, 0.774 50.0%, 0.838 57.1%, 0.887 64.3%, 0.924 71.4%, 0.952 78.6%, 0.973 85.7%, 0.989 92.9%, 1),
+      linear(0, 0.059 7.1%, 0.186 14.3%, 0.331 21.4%, 0.470 28.6%, 0.591 35.7%, 0.692 42.9%, 0.774 50.0%, 0.838 57.1%, 0.887 64.3%, 0.924 71.4%, 0.952 78.6%, 0.973 85.7%, 0.989 92.9%, 1),
+      linear;
     transition-behavior: allow-discrete;
   }
   .section-head {
@@ -2219,15 +2542,20 @@
     z-index: 20;
     display: flex;
     flex-direction: column;
-    background: var(--surface-canvas);
+    background: var(--glass-sheet);
+    backdrop-filter: var(--glass-blur-overlay);
     translate: 0 100%;
     opacity: 0;
     visibility: hidden;
     pointer-events: none;
     transition:
-      translate 300ms cubic-bezier(0.32, 0.72, 0, 1),
-      opacity 200ms var(--ease),
+      translate 300ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 220ms var(--ease),
       visibility 300ms;
+    transition-timing-function:
+      linear(0, 0.059 7.1%, 0.186 14.3%, 0.331 21.4%, 0.470 28.6%, 0.591 35.7%, 0.692 42.9%, 0.774 50.0%, 0.838 57.1%, 0.887 64.3%, 0.924 71.4%, 0.952 78.6%, 0.973 85.7%, 0.989 92.9%, 1),
+      cubic-bezier(0.2, 0.8, 0.2, 1),
+      linear;
     transition-behavior: allow-discrete;
   }
   .history-sheet.is-open {
@@ -2236,9 +2564,13 @@
     visibility: visible;
     pointer-events: auto;
     transition:
-      translate 380ms cubic-bezier(0.16, 1, 0.3, 1),
+      translate 380ms cubic-bezier(0.22, 1, 0.36, 1),
       opacity 260ms var(--ease),
       visibility 380ms;
+    transition-timing-function:
+      linear(0, 0.071 7.1%, 0.216 14.3%, 0.375 21.4%, 0.520 28.6%, 0.642 35.7%, 0.740 42.9%, 0.815 50.0%, 0.871 57.1%, 0.913 64.3%, 0.944 71.4%, 0.966 78.6%, 0.981 85.7%, 0.992 92.9%, 1),
+      cubic-bezier(0.2, 0.8, 0.2, 1),
+      linear;
     transition-behavior: allow-discrete;
   }
   .history-tools {
@@ -2256,6 +2588,7 @@
     gap: 6px;
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-sm);
+    corner-shape: squircle;
     padding: 3px 8px;
     background: var(--surface-chrome);
     color: var(--text-muted);
@@ -2294,31 +2627,51 @@
   /* Under Windows reduced-motion (often toggled off globally via SPI_GETCLIENTAREAANIMATION),
      keep active user-triggered deck/sheet curves composed & smooth while removing spring overshoot. */
   @media (prefers-reduced-motion: reduce) {
-    .empty-hero, .pop-undo-bar {
-      transition-property: opacity;
+    .empty-hero, .pop-undo-bar, .filter-bar-row, .filter-tab {
+      transition-property: opacity, color;
+    }
+    .quick-add::after {
+      display: none;
+    }
+    .quick-add.is-committing .quick-add-icon {
+      transform: none;
     }
     .inline-editor,
+    .todo-item.is-editing .inline-editor,
     .toast-stage,
     .toast-card {
       transition-duration: 160ms;
       transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
     }
+    .todo-item.is-editing .inline-editor {
+      transition-duration: 160ms, 0ms;
+    }
     .popover-body-stage {
-      transition-duration: 460ms;
+      transition-duration: 380ms;
     }
     .popover-body-stage.is-compact {
-      transition-duration: 420ms;
+      transition-duration: 320ms;
     }
     .todo-card-slot {
-      transition-duration: 450ms, 300ms;
+      transition-duration: 380ms, 380ms;
+    }
+    .todo-deck.is-stacked:not(.is-peeking) > .todo-card-slot {
+      transition-duration: 320ms, 320ms;
+    }
+    .pop-tool-reveal {
+      transition-duration: 320ms, 320ms, 320ms, 320ms, 120ms, 120ms;
+    }
+    .pop-tool-reveal.is-revealed {
+      transition-duration: 380ms, 380ms, 380ms, 0ms, 120ms, 120ms;
+    }
+    .today-done-section {
+      transition-duration: 380ms, 380ms, 380ms;
+    }
+    .today-done-section.is-compact-hidden {
+      transition-duration: 320ms, 320ms, 320ms;
     }
     .todo-item {
-      transition-timing-function:
-        cubic-bezier(0.22, 1, 0.36, 1),
-        cubic-bezier(0.22, 1, 0.36, 1),
-        cubic-bezier(0.22, 1, 0.36, 1),
-        var(--ease),
-        var(--ease);
+      transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
     }
   }
 
@@ -2645,13 +2998,16 @@
   .toast-card {
     position: relative;
     inline-size: 100%;
-    background: var(--surface-elevated);
+    background: var(--glass-card);
+    backdrop-filter: var(--glass-blur-overlay);
     border: 1px solid var(--border-window);
-    border-radius: 10px;
+    border-radius: var(--radius-card);
+    corner-shape: squircle;
     box-shadow:
       0 12px 28px rgba(8, 14, 12, 0.16),
       0 1px 3px rgba(8, 14, 12, 0.08),
-      var(--control-shadow);
+      var(--control-shadow),
+      var(--card-rim);
     display: flex;
     align-items: stretch;
     overflow: hidden;
@@ -2864,6 +3220,7 @@
     background: var(--surface-canvas);
     border: 1px solid var(--border-window);
     border-radius: var(--radius-lg);
+    corner-shape: squircle;
     display: grid;
     grid-template-columns: 204px minmax(0, 1fr);
     overflow: hidden;
@@ -3274,9 +3631,12 @@
 
   .clients-card {
     border: 1px solid var(--border-subtle);
-    border-radius: 9px;
+    border-radius: var(--radius-card);
+    corner-shape: squircle;
     overflow: hidden;
-    background: var(--surface-canvas);
+    background: var(--glass-card);
+    backdrop-filter: var(--glass-blur-card);
+    box-shadow: var(--card-rim);
   }
   .client-item {
     border-bottom: 1px solid var(--border-hairline);
@@ -3750,7 +4110,9 @@
   .kv-card {
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-md);
-    background: var(--surface-chrome);
+    corner-shape: squircle;
+    background: var(--glass-chrome);
+    box-shadow: var(--card-rim);
     overflow: hidden;
   }
   .kv-row {
@@ -3782,7 +4144,9 @@
   .code-card {
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-md);
-    background: var(--surface-chrome);
+    corner-shape: squircle;
+    background: var(--glass-chrome);
+    box-shadow: var(--card-rim);
     overflow: hidden;
   }
   .code-card-head {
@@ -3812,7 +4176,9 @@
     padding: 7px 8px 7px 12px;
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-md);
-    background: var(--surface-chrome);
+    corner-shape: squircle;
+    background: var(--glass-chrome);
+    box-shadow: var(--card-rim);
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -3831,7 +4197,9 @@
     padding: 14px;
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-md);
-    background: var(--surface-chrome);
+    corner-shape: squircle;
+    background: var(--glass-chrome);
+    box-shadow: var(--card-rim);
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -3948,6 +4316,7 @@
     block-size: 28px;
     padding-inline: 10px;
     border-radius: var(--radius-sm);
+    corner-shape: squircle;
     cursor: pointer;
     min-inline-size: 112px;
     text-align: center;

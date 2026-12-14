@@ -8,6 +8,51 @@ pub struct ScreenRect {
     pub bottom: i32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HitRectLogical {
+    pub left: f64,
+    pub top: f64,
+    pub right: f64,
+    pub bottom: f64,
+}
+
+/// Computes whether the transparent popover window should ignore cursor events
+/// (`WS_EX_TRANSPARENT` click-through) for the current cursor coordinates.
+pub fn should_ignore_popover_cursor(
+    win_rect: ScreenRect,
+    scale_factor: f64,
+    hit_rect: Option<HitRectLogical>,
+    cursor: (i32, i32),
+    pointer_locked: bool,
+    mouse_btn_down: bool,
+    currently_ignoring: bool,
+) -> bool {
+    if pointer_locked {
+        return false;
+    }
+    if mouse_btn_down {
+        return currently_ignoring;
+    }
+    if win_rect.width() <= 0 || win_rect.height() <= 0 {
+        return false;
+    }
+    let Some(r) = hit_rect else {
+        return false;
+    };
+    let s = if scale_factor > 0.0 && scale_factor.is_finite() {
+        scale_factor
+    } else {
+        1.0
+    };
+    let phys_left = win_rect.left + (r.left * s).floor() as i32;
+    let phys_top = win_rect.top + (r.top * s).floor() as i32;
+    let phys_right = win_rect.left + (r.right * s).ceil() as i32;
+    let phys_bottom = win_rect.top + (r.bottom * s).ceil() as i32;
+    let (cx, cy) = cursor;
+    let inside = cx >= phys_left && cx <= phys_right && cy >= phys_top && cy <= phys_bottom;
+    !inside
+}
+
 impl ScreenRect {
     pub fn width(&self) -> i32 {
         (self.right - self.left).max(0)
@@ -27,7 +72,7 @@ mod imp {
     use std::cell::Cell;
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Foundation::{HWND, RECT};
+    use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
     use windows_sys::Win32::Graphics::Dwm::{
         DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
     };
@@ -39,16 +84,19 @@ mod imp {
         HKEY_CURRENT_USER, KEY_SET_VALUE, REG_SZ, RRF_RT_REG_DWORD,
     };
     use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON,
+    };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        FindWindowExW, FindWindowW, GetClassNameW, GetDesktopWindow, GetForegroundWindow,
-        GetShellWindow, GetWindow, GetWindowLongPtrW, GetWindowRect, IsHungAppWindow, IsWindow,
-        IsWindowVisible, SetWindowLongPtrW, SetWindowPos, ShowWindow, SystemParametersInfoW,
-        EVENT_OBJECT_REORDER, EVENT_SYSTEM_CAPTUREEND, EVENT_SYSTEM_CAPTURESTART,
-        EVENT_SYSTEM_FOREGROUND, GWL_EXSTYLE, GWL_STYLE, GW_HWNDNEXT, HWND_TOPMOST,
-        SPI_GETWORKAREA, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER,
-        SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, WINEVENT_OUTOFCONTEXT,
-        WINEVENT_SKIPOWNPROCESS, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-        WS_EX_TOPMOST, WS_VISIBLE,
+        FindWindowExW, FindWindowW, GetClassNameW, GetCursorPos, GetDesktopWindow,
+        GetForegroundWindow, GetShellWindow, GetWindow, GetWindowLongPtrW, GetWindowRect,
+        IsHungAppWindow, IsWindow, IsWindowVisible, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+        SystemParametersInfoW, EVENT_OBJECT_REORDER, EVENT_SYSTEM_CAPTUREEND,
+        EVENT_SYSTEM_CAPTURESTART, EVENT_SYSTEM_FOREGROUND, GWL_EXSTYLE, GWL_STYLE, GW_HWNDNEXT,
+        HWND_TOPMOST, SPI_GETWORKAREA, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+        SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE,
+        WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
+        WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_VISIBLE,
     };
 
     fn wide(s: &str) -> Vec<u16> {
@@ -560,6 +608,36 @@ mod imp {
             println!("Restored: {:?}", measure());
             assert_eq!(measure(), before);
         }
+
+        #[test]
+        fn popover_hit_testing_passes_through_transparent_margins() {
+            let win = ScreenRect { left: 1512, top: 474, right: 1920, bottom: 1040 };
+            // 380x229 shell inside 408x566 transparent window (16px left, 12px right, 10px bottom padding)
+            let shell = HitRectLogical { left: 15.0, top: 326.0, right: 397.0, bottom: 557.0 };
+
+            // Top transparent area above compact shell -> click-through
+            assert!(should_ignore_popover_cursor(win, 1.0, Some(shell), (1700, 520), false, false, false));
+            // Left / right / bottom shadow padding outside shell -> click-through
+            assert!(should_ignore_popover_cursor(win, 1.0, Some(shell), (1520, 850), false, false, false));
+            assert!(should_ignore_popover_cursor(win, 1.0, Some(shell), (1914, 850), false, false, false));
+            assert!(should_ignore_popover_cursor(win, 1.0, Some(shell), (1700, 1036), false, false, false));
+
+            // Inside shell -> interactive
+            assert!(!should_ignore_popover_cursor(win, 1.0, Some(shell), (1700, 850), false, false, true));
+
+            // DPI scaling (1.5x)
+            let win_hi = ScreenRect { left: 1000, top: 200, right: 1612, bottom: 1049 };
+            assert!(should_ignore_popover_cursor(win_hi, 1.5, Some(shell), (1300, 680), false, false, false));
+            assert!(!should_ignore_popover_cursor(win_hi, 1.5, Some(shell), (1300, 700), false, false, true));
+
+            // Drag locks and mouse button state preservation
+            assert!(!should_ignore_popover_cursor(win, 1.0, Some(shell), (1700, 520), true, false, false));
+            assert!(!should_ignore_popover_cursor(win, 1.0, Some(shell), (1700, 520), false, true, false));
+            assert!(should_ignore_popover_cursor(win, 1.0, Some(shell), (1700, 850), false, true, true));
+
+            // Missing layout rect stays interactive
+            assert!(!should_ignore_popover_cursor(win, 1.0, None, (1700, 520), false, false, false));
+        }
     }
 
     fn window_class_name(hwnd: HWND) -> String {
@@ -835,6 +913,26 @@ mod imp {
         floating
     }
 
+    pub fn window_screen_rect(hwnd_raw: isize) -> Option<ScreenRect> {
+        let hwnd = hwnd_raw as HWND;
+        if hwnd.is_null() {
+            return None;
+        }
+        rect(hwnd)
+    }
+
+    pub fn cursor_screen_pos() -> Option<(i32, i32)> {
+        let mut pt = POINT { x: 0, y: 0 };
+        (unsafe { GetCursorPos(&mut pt) } != 0).then_some((pt.x, pt.y))
+    }
+
+    pub fn is_pointer_button_down() -> bool {
+        unsafe {
+            ((GetAsyncKeyState(VK_LBUTTON as i32) as u16 & 0x8000) != 0)
+                || ((GetAsyncKeyState(VK_RBUTTON as i32) as u16 & 0x8000) != 0)
+        }
+    }
+
     pub fn position_popover_above_tray(hwnd_raw: isize, scale_factor: f64, width_logical: f64, height_logical: f64) {
         let wa = query_work_area();
         let w = (width_logical * scale_factor).round() as i32;
@@ -947,6 +1045,9 @@ mod imp {
     }
     pub fn release_taskbar_space() {}
     pub fn measure_xaml_taskbar(_enabled: bool) {}
+    pub fn window_screen_rect(_hwnd_raw: isize) -> Option<ScreenRect> { None }
+    pub fn cursor_screen_pos() -> Option<(i32, i32)> { None }
+    pub fn is_pointer_button_down() -> bool { false }
     pub fn position_popover_above_tray(_hwnd_raw: isize, _scale_factor: f64, _w: f64, _h: f64) {}
     pub fn position_toast_bottom_right(_hwnd_raw: isize, _scale_factor: f64, _w: f64, _h: f64) {}
     pub fn set_autostart(_enabled: bool) -> Result<(), String> { Ok(()) }

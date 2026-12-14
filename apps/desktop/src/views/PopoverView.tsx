@@ -28,7 +28,13 @@ import {
   type LinearScrollController,
 } from '../utils/smoothScroll';
 import type { AppSettings, FocusPayload, Todo, TodoSnapshot } from '../types';
-import { expandedStageHeight, pruneHiddenUndos } from './popoverLayout';
+import {
+  expandedStageHeight,
+  filterOpenTodos,
+  insertTodoInSortOrder,
+  projectSuggestStageFloor,
+  pruneHiddenUndos,
+} from './popoverLayout';
 
 const EMPTY_SNAP: TodoSnapshot = {
   open: [],
@@ -42,9 +48,9 @@ const DEFAULT_MANUAL_REASONS = new Set(['手动划掉', '从任务栏划掉', '�
 const MAX_POPOVER_SHELL_H = 540;
 const DECK_SECTION_PAD_Y = 28; // 14px top + 14px bottom
 const MIN_HISTORY_STAGE_H = 268;
-const HOVER_INTENT_MS = 95;
-const EXPAND_SETTLE_MS = 550;
-const COLLAPSE_SETTLE_MS = 480;
+const HOVER_INTENT_MS = 50;
+const EXPAND_SETTLE_MS = 380;
+const COLLAPSE_SETTLE_MS = 320;
 
 // Feature-detect CSS sibling-index() using a literal time unit (never var())
 const NEEDS_SIBLING_FALLBACK =
@@ -120,7 +126,13 @@ export function PopoverView() {
   // Drag-to-reorder & keyboard grab-move-drop state
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [kbGrabbedId, setKbGrabbedId] = useState<string | null>(null);
+  const [kbHintVisible, setKbHintVisible] = useState<boolean>(false);
+  const [quickCommitting, setQuickCommitting] = useState<boolean>(false);
+  const [newProjectTabKey, setNewProjectTabKey] = useState<string | null>(null);
 
+  const shellRef = useRef<HTMLDivElement>(null);
+  const quickAddFormRef = useRef<HTMLFormElement>(null);
+  const quickSuggestRef = useRef<HTMLDivElement>(null);
   const quickInputRef = useRef<HTMLInputElement>(null);
   const editTitleRef = useRef<HTMLInputElement>(null);
   const historySearchRef = useRef<HTMLInputElement>(null);
@@ -135,6 +147,20 @@ export function PopoverView() {
   const slotElsRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const pendingFlipRectsRef = useRef<Map<string, DOMRect> | null>(null);
   const settledCardIdRef = useRef<string | null>(null);
+  const stableKeyMapRef = useRef<Map<string, string>>(new Map());
+  const tempToRealIdRef = useRef<Map<string, string>>(new Map());
+  const pendingCreateAnimRef = useRef<{ key: string; composerTop: number } | null>(null);
+  const pendingQuickCreatesRef = useRef<number>(0);
+  const optimisticSeqRef = useRef<number>(0);
+  const quickCommitTimerRef = useRef<number | null>(null);
+  const newProjectTimerRef = useRef<number | null>(null);
+  const lastSentHitRectRef = useRef<{
+    left: number;
+    top: number;
+    right: number;
+    bottom: number;
+    pointerLocked: boolean;
+  } | null>(null);
 
   const dragSessionRef = useRef<PointerDragSession | null>(null);
   const kbGrabOriginOrderRef = useRef<Todo[] | null>(null);
@@ -161,10 +187,13 @@ export function PopoverView() {
   const scrollOverflowingRef = useRef<boolean>(scrollOverflowing);
   scrollOverflowingRef.current = scrollOverflowing;
 
-  // Monotonic session-locked expanded base height (excludes temporary overlay floors like History / #suggest)
+  // Monotonic session-locked expanded base height (excludes temporary overlay floors like History / #suggest / inline edit)
   const lockedExpandedHRef = useRef<number | null>(null);
   const allowGrowOnNextLayoutRef = useRef<boolean>(false);
   const prevVisibleOpenLenRef = useRef<number>(0);
+  const prevMaxStageHRef = useRef<number>(0);
+  const suggestFloorRef = useRef<number>(0);
+  const autoFollowEditIdRef = useRef<string | null>(null);
 
   const completingRef = useRef<Set<string>>(new Set());
   const deletingRef = useRef<Set<string>>(new Set());
@@ -203,6 +232,14 @@ export function PopoverView() {
       window.clearTimeout(leaveTimerRef.current);
       leaveTimerRef.current = null;
     }
+  }, []);
+
+  const cancelPendingHoverIntent = useCallback(() => {
+    if (intentTimerRef.current) {
+      window.clearTimeout(intentTimerRef.current);
+      intentTimerRef.current = null;
+    }
+    setDeckPeeking(false);
   }, []);
 
   const hasInteractionLock = useCallback(() => {
@@ -260,11 +297,14 @@ export function PopoverView() {
       keyboardPinnedRef.current = false;
       lockedExpandedHRef.current = null;
       allowGrowOnNextLayoutRef.current = false;
+      suggestFloorRef.current = 0;
+      autoFollowEditIdRef.current = null;
       setSelectedIdx(-1);
       setEditingId(null);
       setHistoryOpen(false);
       setKbGrabbedId(null);
-      popScrollCtrlRef.current?.resetToTop(true);
+      setKbHintVisible(false);
+      popScrollCtrlRef.current?.resetToTop(instant);
       if (!panelExpandedRef.current) return;
       panelExpandedRef.current = false;
       setPanelExpanded(false);
@@ -284,7 +324,7 @@ export function PopoverView() {
   const scheduleHoverCollapse = useCallback(() => {
     if (leaveTimerRef.current) window.clearTimeout(leaveTimerRef.current);
     const scrolled = (scrollRef.current?.scrollTop ?? 0) > 8;
-    const delayMs = scrolled ? 580 : 420;
+    const delayMs = scrolled ? 160 : 100;
     leaveTimerRef.current = window.setTimeout(() => {
       leaveTimerRef.current = null;
       if (shellHoveredRef.current || keyboardPinnedRef.current || hasInteractionLock()) {
@@ -305,10 +345,61 @@ export function PopoverView() {
   const refresh = useCallback(async () => {
     try {
       const next = await api.getSnapshot();
+      const openIds = new Set(next.open.map((t) => t.id));
+      for (const [id, temp] of stableKeyMapRef.current.entries()) {
+        if (!openIds.has(id)) {
+          stableKeyMapRef.current.delete(id);
+          tempToRealIdRef.current.delete(temp);
+        }
+      }
       setSnap(next);
     } catch {
       // ignore transient errors
     }
+  }, []);
+
+  const reportHitRect = useCallback((force = false) => {
+    const shell = shellRef.current;
+    if (!shell) return;
+    const rect = shell.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+
+    let left = rect.left;
+    let top = rect.top;
+    let right = rect.right;
+    let bottom = rect.bottom;
+    const suggestEl = quickSuggestRef.current;
+    if (suggestEl) {
+      const sr = suggestEl.getBoundingClientRect();
+      if (sr.width > 0 && sr.height > 0) {
+        left = Math.min(left, sr.left);
+        top = Math.min(top, sr.top);
+        right = Math.max(right, sr.right);
+        bottom = Math.max(bottom, sr.bottom);
+      }
+    }
+
+    const next = {
+      left: Math.round(left - 1),
+      top: Math.round(top - 1),
+      right: Math.round(right + 1),
+      bottom: Math.round(bottom + 1),
+      pointerLocked: draggingIdRef.current !== null || thumbDraggingRef.current,
+    };
+    const prev = lastSentHitRectRef.current;
+    if (
+      !force &&
+      prev &&
+      prev.left === next.left &&
+      prev.top === next.top &&
+      prev.right === next.right &&
+      prev.bottom === next.bottom &&
+      prev.pointerLocked === next.pointerLocked
+    ) {
+      return;
+    }
+    lastSentHitRectRef.current = next;
+    api.updatePopoverHitRect(next).catch(() => {});
   }, []);
 
   // Capture current viewport rects of every card slot for smooth FLIP animations on reorder/pin
@@ -396,9 +487,21 @@ export function PopoverView() {
 
     const unlisteners = [
       listen('todos-changed', () => {
-        // add_todo emits before returning its new id. Mark the restored row
-        // before the first snapshot paints it, then refresh in executeUndo.
-        if (!restoringDeleteRef.current) refresh();
+        // add_todo emits before returning its new id. Mark the restored/created row
+        // before the first snapshot paints it, then refresh cleanly on settle.
+        if (!restoringDeleteRef.current && pendingQuickCreatesRef.current === 0) {
+          refresh();
+        }
+      }),
+      listen('popover-cursor-outside', () => {
+        if (shellHoveredRef.current) {
+          shellHoveredRef.current = false;
+          closeDeadZoneActiveRef.current = false;
+          cancelPendingHoverIntent();
+          if (!keyboardPinnedRef.current && !hasInteractionLock()) {
+            scheduleHoverCollapse();
+          }
+        }
       }),
       listen<AppSettings>('settings-changed', (ev) => {
         setSettings(ev.payload);
@@ -425,10 +528,12 @@ export function PopoverView() {
         if (!isDone) {
           // Promote clicked taskbar/toast open todo to Card #1 immediately (zero flash)
           setFeaturedTodoId(id);
+          setEditingId(null);
           setHistoryOpen(false);
           popScrollCtrlRef.current?.resetToTop(true);
         } else {
           setFeaturedTodoId(null);
+          setEditingId(null);
           setHistoryOpen(false);
           expandPanel(true, true);
         }
@@ -436,6 +541,7 @@ export function PopoverView() {
         let currentSnap = snapRef.current;
         try {
           currentSnap = await api.getSnapshot();
+          allowGrowOnNextLayoutRef.current = true;
           setSnap(currentSnap);
         } catch {
           // use cached snap
@@ -472,11 +578,13 @@ export function PopoverView() {
     return () => {
       if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
       if (transitionTimerRef.current) window.clearTimeout(transitionTimerRef.current);
+      if (quickCommitTimerRef.current) window.clearTimeout(quickCommitTimerRef.current);
+      if (newProjectTimerRef.current) window.clearTimeout(newProjectTimerRef.current);
       clearHoverTimers();
       document.documentElement.classList.remove('is-dragging-card');
       unlisteners.forEach((p) => p.then((u) => u()));
     };
-  }, [refresh, scrollAndFocus, expandPanel, collapsePanel, clearHoverTimers]);
+  }, [refresh, scrollAndFocus, expandPanel, collapsePanel, clearHoverTimers, cancelPendingHoverIntent, hasInteractionLock, scheduleHoverCollapse]);
 
   // All known project names (from open + todayDone + history) for fast # autocomplete
   const knownProjects = useMemo(() => {
@@ -506,14 +614,6 @@ export function PopoverView() {
   useEffect(() => {
     setSuggestIdx(0);
   }, [hashMatch?.[1]]);
-
-  // Auto-expand when #project suggestions appear so dropdown has ample vertical room
-  useEffect(() => {
-    if (projectSuggestions.length > 0 && !panelExpandedRef.current) {
-      allowGrowOnNextLayoutRef.current = true;
-      expandPanel(false, true);
-    }
-  }, [projectSuggestions.length, expandPanel]);
 
   // Resume hover collapse once transient locks release while cursor is outside
   useEffect(() => {
@@ -575,21 +675,42 @@ export function PopoverView() {
     }
   }, [filter, snap.open]);
 
+  // Live shell hit-rect tracking for OS-level transparent click-through
+  useEffect(() => {
+    reportHitRect();
+    const shell = shellRef.current;
+    if (!shell || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => reportHitRect());
+    ro.observe(shell);
+    return () => ro.disconnect();
+  }, [reportHitRect]);
+
+  useEffect(() => {
+    reportHitRect();
+    if (!deckTransitioning) return;
+    let raf = 0;
+    const step = () => {
+      reportHitRect();
+      raf = window.requestAnimationFrame(step);
+    };
+    raf = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(raf);
+  }, [deckTransitioning, draggingId, reportHitRect]);
+
   // Promote taskbar-clicked todo (`featuredTodoId`) to Card #1 while keeping relative order for the rest
-  const visibleOpen = useMemo(() => {
-    const filtered = snap.open.filter((t) => {
-      if (filter === '__all__') return true;
-      if (filter === '__none__') return !t.project;
-      return t.project === filter;
-    });
-    if (!featuredTodoId) return filtered;
-    const idx = filtered.findIndex((t) => t.id === featuredTodoId);
-    if (idx <= 0) return filtered;
-    return [filtered[idx], ...filtered.slice(0, idx), ...filtered.slice(idx + 1)];
-  }, [snap.open, filter, featuredTodoId]);
+  const visibleOpen = useMemo(
+    () => filterOpenTodos(snap.open, filter, featuredTodoId),
+    [snap.open, filter, featuredTodoId],
+  );
 
   const visibleOpenRef = useRef(visibleOpen);
   visibleOpenRef.current = visibleOpen;
+
+  useEffect(() => {
+    if (editingId !== null && !visibleOpen.some((t) => t.id === editingId)) {
+      setEditingId(null);
+    }
+  }, [editingId, visibleOpen]);
 
   useEffect(() => {
     if (undoingIds.size && visibleOpen.length < snap.open.length) {
@@ -603,11 +724,13 @@ export function PopoverView() {
   const hasExpandableContent = isStackable || (visibleOpen.length > 0 && snap.todayDone.length > 0);
   const canReorder = visibleOpen.length > 1 && !isDeckStacked;
 
-  // Execute smooth FLIP animations after reorder or pin commits
+  // Execute smooth FLIP displacement + composer Flight-to-Slot entrance animations
   useLayoutEffect(() => {
     const prevRects = pendingFlipRectsRef.current;
-    if (!prevRects) return;
+    const createAnim = pendingCreateAnimRef.current;
+    if (!prevRects && !createAnim) return;
     pendingFlipRectsRef.current = null;
+    pendingCreateAnimRef.current = null;
     const raisedId = settledCardIdRef.current;
     settledCardIdRef.current = null;
 
@@ -615,49 +738,111 @@ export function PopoverView() {
       typeof window !== 'undefined' &&
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const dur = reduced ? 210 : 300;
+    const flipDur = reduced ? 160 : createAnim ? 420 : 300;
 
-    for (const [id, prevRect] of prevRects.entries()) {
-      const el = slotElsRef.current.get(id);
-      if (!el || typeof el.animate !== 'function') continue;
-      el.getAnimations().forEach((a) => a.finish());
-      const nextRect = el.getBoundingClientRect();
-      const dx = prevRect.left - nextRect.left;
-      const dy = prevRect.top - nextRect.top;
-      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
+    if (prevRects) {
+      for (const [id, prevRect] of prevRects.entries()) {
+        const resolvedId = tempToRealIdRef.current.get(id) ?? id;
+        const el = slotElsRef.current.get(id) ?? slotElsRef.current.get(resolvedId);
+        if (!el || typeof el.animate !== 'function') continue;
+        el.getAnimations().forEach((a) => a.finish());
+        const nextRect = el.getBoundingClientRect();
+        const dx = prevRect.left - nextRect.left;
+        const dy = prevRect.top - nextRect.top;
+        if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
 
-      if (id === raisedId) {
-        el.classList.add('is-settling');
+        if (id === raisedId) {
+          el.classList.add('is-settling');
+        }
+        const anim = el.animate(
+          [
+            { translate: `${dx.toFixed(1)}px ${dy.toFixed(1)}px` },
+            { translate: '0px 0px' },
+          ],
+          {
+            duration: flipDur,
+            easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+          },
+        );
+        if (id === raisedId) {
+          anim.finished
+            .catch(() => {})
+            .finally(() => {
+              if (dragSessionRef.current?.id !== id) {
+                el.classList.remove('is-settling');
+              }
+            });
+        }
       }
-      const anim = el.animate(
-        [
-          { translate: `${dx.toFixed(1)}px ${dy.toFixed(1)}px` },
-          { translate: '0px 0px' },
-        ],
-        {
-          duration: dur,
-          easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
-        },
-      );
-      if (id === raisedId) {
-        anim.finished
-          .catch(() => {})
-          .finally(() => {
-            if (dragSessionRef.current?.id !== id) {
-              el.classList.remove('is-settling');
-            }
+    }
+
+    if (createAnim) {
+      const resolvedKey = tempToRealIdRef.current.get(createAnim.key) ?? createAnim.key;
+      const el = slotElsRef.current.get(createAnim.key) ?? slotElsRef.current.get(resolvedKey);
+      if (el) {
+        const scroller = scrollRef.current;
+        if (panelExpandedRef.current && scroller) {
+          const viewTop = scroller.scrollTop;
+          const viewH = scroller.clientHeight;
+          const elTop = el.offsetTop;
+          const elBottom = elTop + el.offsetHeight;
+          if (elTop < viewTop + 10 || elBottom > viewTop + viewH - 10) {
+            popScrollCtrlRef.current?.scrollToY(Math.max(0, elTop - 14), false);
+          }
+        }
+
+        if (typeof el.animate === 'function') {
+          el.getAnimations().forEach((a) => a.finish());
+          const destRect = el.getBoundingClientRect();
+          const startDy = clamp(createAnim.composerTop - destRect.top, -240, -18);
+          el.classList.add('is-entering-flight');
+          const keyframes = reduced
+            ? [{ opacity: 0 }, { opacity: 1 }]
+            : [
+                {
+                  translate: `0px ${startDy.toFixed(1)}px`,
+                  scale: 0.965,
+                  opacity: 0.16,
+                },
+                {
+                  translate: '0px 0px',
+                  scale: 1,
+                  opacity: 1,
+                },
+              ];
+          const flightAnim = el.animate(keyframes, {
+            duration: reduced ? 160 : 420,
+            easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
           });
+          const clearTimer = window.setTimeout(() => {
+            el.classList.remove('is-entering-flight');
+          }, reduced ? 200 : 640);
+          flightAnim.finished.catch(() => {
+            window.clearTimeout(clearTimer);
+            el.classList.remove('is-entering-flight');
+          });
+        }
       }
     }
   }, [visibleOpen]);
 
   // Deterministic, session-locked height calculation (ZERO ResizeObserver transition restarts & ZERO pointer drift!)
   useLayoutEffect(() => {
-    const chromeH = 44 + 42 + (filterTabs.length > 0 ? 34 : 0) + 34 + 2;
+    const filterBarH = filterTabs.length > 0 ? 34 : 0;
+    const chromeH = 44 + 42 + filterBarH + 35 + 2;
     const maxStageH = Math.max(92, MAX_POPOVER_SHELL_H - chromeH);
+    const prevMaxStageH = prevMaxStageHRef.current;
+    prevMaxStageHRef.current = maxStageH;
     const inner = scrollInnerRef.current;
     const prevOpenLen = prevVisibleOpenLenRef.current;
     prevVisibleOpenLenRef.current = visibleOpen.length;
+
+    const suggestFloor = projectSuggestStageFloor(projectSuggestions.length, filterBarH);
+    if (projectSuggestions.length === 0) {
+      suggestFloorRef.current = 0;
+    } else {
+      suggestFloorRef.current = Math.max(suggestFloorRef.current, suggestFloor);
+    }
 
     if (!panelExpanded) {
       lockedExpandedHRef.current = null;
@@ -665,47 +850,88 @@ export function PopoverView() {
 
       if (visibleOpen.length > 0) {
         const compactH = Math.min(stackedDeckH + DECK_SECTION_PAD_Y, maxStageH);
-        setStageHeightPx(compactH);
+        const nextH = Math.min(maxStageH, Math.max(compactH, suggestFloorRef.current));
+        setStageHeightPx(nextH);
         setScrollOverflowing(false);
       } else {
         const emptyNaturalH = Math.ceil(inner?.scrollHeight ?? 148);
-        const clampedEmptyH = Math.min(emptyNaturalH, maxStageH);
-        setStageHeightPx(clampedEmptyH);
-        setScrollOverflowing(emptyNaturalH > maxStageH + 1);
+        const nextH = Math.min(maxStageH, Math.max(emptyNaturalH, suggestFloorRef.current));
+        setStageHeightPx(nextH);
+        setScrollOverflowing(emptyNaturalH > nextH + 1);
       }
+      popScrollCtrlRef.current?.sync();
+      reportHitRect();
+      requestAnimationFrame(() => {
+        popScrollCtrlRef.current?.sync();
+        reportHitRect();
+      });
       return;
     }
 
-    const naturalH = Math.ceil(inner?.scrollHeight ?? 0);
+    // Exclude transient inline-editor and keyboard-grab hint heights from lockedExpandedHRef
+    // so collapsing details or dropping a grabbed card smoothly returns to base height.
+    let sumEditorOuterH = 0;
+    let activeEditorTargetH = 0;
+    if (inner) {
+      for (const editorEl of inner.querySelectorAll<HTMLElement>('.inline-editor')) {
+        sumEditorOuterH += editorEl.offsetHeight;
+      }
+      if (editingId !== null) {
+        const activeInner = inner.querySelector<HTMLElement>(
+          `.todo-item[data-id="${CSS.escape(editingId)}"] .inline-editor-inner`,
+        );
+        if (activeInner) {
+          activeEditorTargetH = Math.ceil(activeInner.offsetHeight);
+        }
+      }
+    }
+    const rawInnerH = Math.ceil(inner?.scrollHeight ?? 0);
+    const baseNaturalH = Math.max(0, rawInnerH - sumEditorOuterH);
+    const targetNaturalH = baseNaturalH + activeEditorTargetH;
+    let kbHintH = 0;
+    if (inner) {
+      for (const hintEl of inner.querySelectorAll<HTMLElement>('.reorder-kb-hint')) {
+        kbHintH += Math.ceil(hintEl.offsetHeight);
+      }
+    }
+    const lockableNaturalH = Math.max(0, baseNaturalH - kbHintH);
+
     const stage = expandedStageHeight({
       locked: lockedExpandedHRef.current,
-      natural: naturalH,
+      natural: lockableNaturalH,
       max: maxStageH,
-      openCount: snap.open.length,
+      openCount: visibleOpen.length,
       allowGrow:
-        allowGrowOnNextLayoutRef.current || editingId !== null || visibleOpen.length > prevOpenLen,
+        allowGrowOnNextLayoutRef.current ||
+        visibleOpen.length > prevOpenLen ||
+        (prevMaxStageH > 0 && maxStageH > prevMaxStageH),
     });
     lockedExpandedHRef.current = stage.locked;
     allowGrowOnNextLayoutRef.current = false;
 
-    // Temporary overlay floors (History sheet / #project suggestions) expand the stage while open
-    // without polluting lockedExpandedHRef, so closing them smoothly shrinks back to baseH.
+    // Temporary overlay floors (inline editor, kb grab hint, History sheet, #project suggestions)
+    // expand the stage while active without polluting lockedExpandedHRef.
     let nextH = stage.height;
+    if (activeEditorTargetH > 0 || kbHintH > 0) {
+      nextH = Math.max(nextH, Math.min(maxStageH, targetNaturalH));
+    }
     if (historyOpen) {
       nextH = Math.max(nextH, Math.min(MIN_HISTORY_STAGE_H, maxStageH));
     }
-    if (projectSuggestions.length > 0) {
-      nextH = Math.max(nextH, Math.min(220, maxStageH));
+    if (suggestFloorRef.current > 0) {
+      nextH = Math.max(nextH, Math.min(maxStageH, suggestFloorRef.current));
     }
 
     setStageHeightPx(nextH);
-    setScrollOverflowing(naturalH > nextH + 1);
+    setScrollOverflowing(targetNaturalH > nextH + 1);
     popScrollCtrlRef.current?.sync();
+    reportHitRect();
     requestAnimationFrame(() => {
       popScrollCtrlRef.current?.sync();
       if (historyOpenRef.current) {
         historyScrollCtrlRef.current?.sync();
       }
+      reportHitRect();
     });
   }, [
     panelExpanded,
@@ -715,9 +941,12 @@ export function PopoverView() {
     snap.todayDone.length,
     filterTabs.length,
     editingId,
+    kbGrabbedId,
+    kbHintVisible,
     historyOpen,
     projectSuggestions.length,
     filter,
+    reportHitRect,
   ]);
 
   useEffect(() => {
@@ -1053,7 +1282,7 @@ export function PopoverView() {
 
   const handleDragHandlePointerDown = useCallback(
     (e: React.PointerEvent<HTMLButtonElement>, todo: Todo, index: number) => {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || todo.id.startsWith('__optimistic_')) return;
       if (dragSessionRef.current) return;
       if (isDeckStacked || editingIdRef.current !== null || visibleOpenRef.current.length <= 1) {
         return;
@@ -1184,22 +1413,77 @@ export function PopoverView() {
   // =========================================================================
   // Todo CRUD, Pinning, Complete / Delete / Undo Choreographies
   // =========================================================================
+  const scrollEditingCardIntoView = useCallback((id: string) => {
+    const scroller = scrollRef.current;
+    const slot = slotElsRef.current.get(id);
+    if (!scroller || !slot) return;
+    const editorInner = slot.querySelector<HTMLElement>('.inline-editor-inner');
+    const targetCardH = 44 + (editorInner ? Math.ceil(editorInner.offsetHeight) : 0);
+    const slotTop = slot.offsetTop;
+    const slotBottom = slotTop + targetCardH + 10;
+    const viewTop = scroller.scrollTop;
+    const viewH = scroller.clientHeight;
+    if (slotTop < viewTop + 10) {
+      popScrollCtrlRef.current?.scrollToY(Math.max(0, slotTop - 10), false);
+    } else if (slotBottom > viewTop + viewH) {
+      popScrollCtrlRef.current?.scrollToY(Math.max(0, slotBottom - viewH), false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!editingId) {
+      autoFollowEditIdRef.current = null;
+      return;
+    }
+    autoFollowEditIdRef.current = editingId;
+    const inner = scrollInnerRef.current;
+    const scroller = scrollRef.current;
+    if (!inner || !scroller || typeof ResizeObserver === 'undefined') return;
+    const cancelFollow = () => {
+      autoFollowEditIdRef.current = null;
+    };
+    scroller.addEventListener('wheel', cancelFollow, { passive: true, once: true });
+    scroller.addEventListener('pointerdown', cancelFollow, { passive: true, once: true });
+    const ro = new ResizeObserver(() => {
+      if (autoFollowEditIdRef.current === editingId) {
+        popScrollCtrlRef.current?.sync();
+        scrollEditingCardIntoView(editingId);
+      }
+    });
+    ro.observe(inner);
+    const stopTimer = window.setTimeout(() => {
+      autoFollowEditIdRef.current = null;
+    }, 560);
+    return () => {
+      window.clearTimeout(stopTimer);
+      ro.disconnect();
+      scroller.removeEventListener('wheel', cancelFollow);
+      scroller.removeEventListener('pointerdown', cancelFollow);
+    };
+  }, [editingId, scrollEditingCardIntoView]);
+
+  const persistEdit = useCallback(
+    (id: string, title: string, project: string, note: string) => {
+      const cleanTitle = title.trim();
+      if (!cleanTitle) return Promise.resolve();
+      return api
+        .updateTodo({
+          id,
+          title: cleanTitle,
+          project: project.trim(),
+          note: note.trim(),
+        })
+        .catch(() => {});
+    },
+    [],
+  );
+
   const saveEdit = useCallback(async () => {
     if (!editingId) return;
     const id = editingId;
-    const title = editTitle.trim();
     setEditingId(null);
-    if (title) {
-      await api
-        .updateTodo({
-          id,
-          title,
-          project: editProject.trim(),
-          note: editNote.trim(),
-        })
-        .catch(() => {});
-    }
-  }, [editingId, editTitle, editNote, editProject]);
+    await persistEdit(id, editTitle, editProject, editNote);
+  }, [editingId, editTitle, editNote, editProject, persistEdit]);
 
   const cancelEdit = useCallback(() => {
     setEditingId(null);
@@ -1207,13 +1491,14 @@ export function PopoverView() {
 
   const startEdit = useCallback(
     async (todo: Todo) => {
+      if (todo.id.startsWith('__optimistic_')) return;
       if (completingRef.current.has(todo.id) || deletingRef.current.has(todo.id)) return;
       if (editingId === todo.id) {
         await saveEdit();
         return;
       }
       if (editingId) {
-        await saveEdit();
+        void persistEdit(editingId, editTitle, editProject, editNote);
       }
       if (!panelExpandedRef.current) {
         expandPanel(false, true);
@@ -1222,15 +1507,28 @@ export function PopoverView() {
       setEditTitle(todo.title);
       setEditNote(todo.note || '');
       setEditProject(todo.project || '');
-      requestAnimationFrame(() => editTitleRef.current?.focus());
+      requestAnimationFrame(() => {
+        editTitleRef.current?.focus({ preventScroll: true });
+        scrollEditingCardIntoView(todo.id);
+      });
     },
-    [editingId, saveEdit, expandPanel],
+    [
+      editingId,
+      editTitle,
+      editNote,
+      editProject,
+      persistEdit,
+      saveEdit,
+      expandPanel,
+      scrollEditingCardIntoView,
+    ],
   );
 
   // Pin / Unpin with immediate featured-slot release, optimistic FLIP glide & scroll-to-top
   const handleTogglePin = useCallback(
     (todo: Todo) => {
       if (
+        todo.id.startsWith('__optimistic_') ||
         completingRef.current.has(todo.id) ||
         deletingRef.current.has(todo.id) ||
         undoingRef.current.has(todo.id)
@@ -1276,6 +1574,7 @@ export function PopoverView() {
   const handleCompleteTodo = useCallback(
     (todo: Todo) => {
       if (
+        todo.id.startsWith('__optimistic_') ||
         completingRef.current.has(todo.id) ||
         deletingRef.current.has(todo.id) ||
         undoingRef.current.has(todo.id)
@@ -1310,6 +1609,7 @@ export function PopoverView() {
   const handleDeleteTodo = useCallback(
     (todo: Todo) => {
       if (
+        todo.id.startsWith('__optimistic_') ||
         completingRef.current.has(todo.id) ||
         deletingRef.current.has(todo.id) ||
         undoingRef.current.has(todo.id)
@@ -1581,12 +1881,98 @@ export function PopoverView() {
       title = raw.replace(match[0], '').trim();
     }
     if (!title) return;
+
+    const composerRect = quickAddFormRef.current?.getBoundingClientRect();
+    const tempId = `__optimistic_${Date.now()}_${++optimisticSeqRef.current}`;
+    const nowIso = new Date().toISOString();
+    const optimisticTodo: Todo = {
+      id: tempId,
+      title,
+      project,
+      note: null,
+      pinned: false,
+      status: 'open',
+      createdBy: 'manual',
+      createdSource: 'desktop',
+      completedBy: null,
+      completedReason: null,
+      completedSource: null,
+      unreadEvent: 'none',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      completedAt: null,
+    };
+
+    const nextFilter =
+      match && project && filter !== '__all__' && filter !== project
+        ? project
+        : filter;
+    const isBrandNewProject =
+      !!project && !snapRef.current.open.some((t) => t.project === project);
+
+    const nextOpenAll = insertTodoInSortOrder(snapRef.current.open, optimisticTodo);
+    const nextVisible = filterOpenTodos(nextOpenAll, nextFilter, null);
+    const targetVisibleIdx = nextVisible.findIndex((t) => t.id === tempId);
+
     setQuickText('');
     setFeaturedTodoId(null);
+    setQuickCommitting(true);
+    if (quickCommitTimerRef.current) window.clearTimeout(quickCommitTimerRef.current);
+    quickCommitTimerRef.current = window.setTimeout(() => {
+      quickCommitTimerRef.current = null;
+      setQuickCommitting(false);
+    }, 300);
+
+    if (isBrandNewProject && project) {
+      setNewProjectTabKey(project);
+      if (newProjectTimerRef.current) window.clearTimeout(newProjectTimerRef.current);
+      newProjectTimerRef.current = window.setTimeout(() => {
+        newProjectTimerRef.current = null;
+        setNewProjectTabKey(null);
+      }, 720);
+    }
+
+    if (!panelExpandedRef.current && targetVisibleIdx > 0) {
+      expandPanel(true, true);
+    }
+    if (nextFilter !== filter) {
+      setFilter(nextFilter);
+    }
+
+    captureFlipRects(null);
+    pendingCreateAnimRef.current = {
+      key: tempId,
+      composerTop: composerRect?.top ?? 44,
+    };
     allowGrowOnNextLayoutRef.current = true;
-    await api.addTodo({ title, project }).catch(() => {});
+    pendingQuickCreatesRef.current += 1;
+
+    setSnap((prev) => ({
+      ...prev,
+      open: insertTodoInSortOrder(prev.open, optimisticTodo),
+    }));
     quickInputRef.current?.focus();
-  }, [quickText, filter]);
+
+    try {
+      const created = await api.addTodo({ title, project });
+      stableKeyMapRef.current.set(created.id, tempId);
+      tempToRealIdRef.current.set(tempId, created.id);
+      setSnap((prev) => ({
+        ...prev,
+        open: prev.open.map((t) => (t.id === tempId ? created : t)),
+      }));
+    } catch {
+      setSnap((prev) => ({
+        ...prev,
+        open: prev.open.filter((t) => t.id !== tempId),
+      }));
+    } finally {
+      pendingQuickCreatesRef.current = Math.max(0, pendingQuickCreatesRef.current - 1);
+      if (pendingQuickCreatesRef.current === 0) {
+        refresh();
+      }
+    }
+  }, [quickText, filter, captureFlipRects, expandPanel, refresh]);
 
   const handleQuickAddForm = (e: React.FormEvent) => {
     e.preventDefault();
@@ -1595,6 +1981,9 @@ export function PopoverView() {
 
   const handleFilterSelect = (nextKey: string) => {
     const next = filter === nextKey && nextKey !== '__all__' ? '__all__' : nextKey;
+    if (editingId) {
+      void saveEdit();
+    }
     setFilter(next);
     setSelectedIdx(-1);
     popScrollCtrlRef.current?.resetToTop(true);
@@ -1623,6 +2012,9 @@ export function PopoverView() {
   const toggleHistorySheet = () => {
     setConfirmClearHistory(false);
     if (!historyOpen) {
+      if (editingId) {
+        void saveEdit();
+      }
       if (!panelExpandedRef.current) {
         expandPanel(false, true);
       }
@@ -1649,15 +2041,7 @@ export function PopoverView() {
     return e.clientX >= rect.left - 3 && e.clientY <= rect.bottom + 5;
   }, []);
 
-  const cancelPendingHoverIntent = useCallback(() => {
-    if (intentTimerRef.current) {
-      window.clearTimeout(intentTimerRef.current);
-      intentTimerRef.current = null;
-    }
-    setDeckPeeking(false);
-  }, []);
-
-  // Poised hover-intent flow: instant tactile stack lift (0ms) -> graceful bloom (95ms)
+  // Poised hover-intent flow: instant tactile stack lift (0ms) -> synchronized bloom (80ms)
   const beginHoverIntent = useCallback(() => {
     if (leaveTimerRef.current) {
       window.clearTimeout(leaveTimerRef.current);
@@ -1740,7 +2124,7 @@ export function PopoverView() {
   const hasQuickInput = quickText.trim().length > 0;
   const showTodayDone =
     snap.todayDone.length > 0 && (panelExpanded || visibleOpen.length === 0);
-  const utilityToolsVisible = panelExpanded && !deckTransitioning;
+  const utilityToolsVisible = panelExpanded;
   const enableScrollHints =
     scrollOverflowing && !deckTransitioning && !historyOpen && draggingId === null;
 
@@ -1754,6 +2138,7 @@ export function PopoverView() {
       }}
     >
       <div
+        ref={shellRef}
         className={`popover-shell ${panelExpanded ? 'is-expanded' : 'is-compact'} ${
           deckPeeking ? 'is-peeking' : ''
         } ${deckTransitioning ? 'is-transitioning' : ''} ${
@@ -1842,7 +2227,11 @@ export function PopoverView() {
         </header>
 
         <div className="quick-add-wrap">
-          <form className="quick-add" onSubmit={handleQuickAddForm}>
+          <form
+            ref={quickAddFormRef}
+            className={`quick-add ${quickCommitting ? 'is-committing' : ''}`}
+            onSubmit={handleQuickAddForm}
+          >
             <label htmlFor="quick-add-field" className="sr-only">
               新建待办
             </label>
@@ -1899,7 +2288,7 @@ export function PopoverView() {
           </form>
 
           {projectSuggestions.length > 0 && (
-            <div className="quick-suggest" role="listbox" aria-label="匹配已有项目">
+            <div ref={quickSuggestRef} className="quick-suggest" role="listbox" aria-label="匹配已有项目">
               <div className="quick-suggest-head">选择已有项目（Tab / Enter）</div>
               {projectSuggestions.map((p, i) => (
                 <button
@@ -1933,7 +2322,9 @@ export function PopoverView() {
                   type="button"
                   role="tab"
                   aria-selected={filter === t.key}
-                  className={`filter-tab ${filter === t.key ? 'active' : ''}`}
+                  className={`filter-tab ${filter === t.key ? 'active' : ''} ${
+                    newProjectTabKey === t.key ? 'is-new-project' : ''
+                  }`}
                   onClick={() => handleFilterSelect(t.key)}
                 >
                   <span>{t.label}</span>
@@ -1948,8 +2339,16 @@ export function PopoverView() {
           className={`popover-body-stage ${panelExpanded ? 'is-expanded' : 'is-compact'}`}
           style={stageHeightPx !== null ? { blockSize: `${stageHeightPx}px` } : undefined}
           onTransitionEnd={(e) => {
-            if (e.target === e.currentTarget && e.propertyName === 'block-size') {
+            const target = e.target as HTMLElement;
+            if (
+              e.propertyName === 'block-size' &&
+              (target === e.currentTarget || target.classList.contains('inline-editor'))
+            ) {
               popScrollCtrlRef.current?.sync();
+              reportHitRect();
+              if (editingIdRef.current && autoFollowEditIdRef.current === editingIdRef.current) {
+                scrollEditingCardIntoView(editingIdRef.current);
+              }
               if (historyOpenRef.current) {
                 historyScrollCtrlRef.current?.sync();
               }
@@ -1966,14 +2365,23 @@ export function PopoverView() {
             ref={scrollRef}
             aria-hidden={historyOpen}
             onFocus={(e) => {
+              const targetEl = e.target as HTMLElement;
+              if (targetEl.classList.contains('drag-handle')) {
+                setKbHintVisible(targetEl.matches?.(':focus-visible') ?? false);
+              }
               // Ensure full item + focus ring scroll into view on keyboard Tab navigation
-              const slot = (e.target as HTMLElement).closest<HTMLElement>('.todo-card-slot');
+              const slot = targetEl.closest<HTMLElement>('.todo-card-slot');
               if (
                 slot &&
-                (e.target as HTMLElement).matches?.(':focus-visible') &&
+                targetEl.matches?.(':focus-visible') &&
                 slot.getAnimations().length === 0
               ) {
                 slot.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+              }
+            }}
+            onBlur={(e) => {
+              if ((e.target as HTMLElement).classList.contains('drag-handle')) {
+                setKbHintVisible(false);
               }
             }}
           >
@@ -2025,7 +2433,7 @@ export function PopoverView() {
                   >
                     {visibleOpen.map((t, idx) => (
                       <TodoCardItem
-                        key={t.id}
+                        key={stableKeyMapRef.current.get(t.id) ?? t.id}
                         todo={t}
                         index={idx}
                         totalCount={visibleOpen.length}

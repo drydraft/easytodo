@@ -60,6 +60,13 @@ export const api = {
     invoke<void>('focus_todo_from_toast', { targetId, isDone }),
   syncActiveFocusKey: (key: string | null) =>
     invoke<void>('sync_active_focus_key', { key }),
+  updatePopoverHitRect: (rect: {
+    left: number;
+    top: number;
+    right: number;
+    bottom: number;
+    pointerLocked: boolean;
+  }) => invoke<void>('update_popover_hit_rect', rect),
   hidePopover: () => invoke<void>('hide_popover'),
   hideToast: () => invoke<void>('hide_toast'),
   takePendingToast: () => invoke<IpcEvent | null>('take_pending_toast'),

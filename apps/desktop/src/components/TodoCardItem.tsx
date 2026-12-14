@@ -472,7 +472,7 @@ export function TodoCardItem({
             </div>
           )}
 
-          <div className="inline-editor" hidden={!isEditing}>
+          <div className="inline-editor" aria-hidden={!isEditing} inert={!isEditing}>
             <div
               className="inline-editor-inner"
               onKeyDown={(e) => {

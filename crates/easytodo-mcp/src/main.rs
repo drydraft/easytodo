@@ -1,4 +1,3 @@
-use easytodo_core::ipc::notify_desktop;
 use easytodo_core::{
     ActorKind, IpcEvent, ListTodosFilter, NewTodoInput, Todo, TodoStore, UpdateTodoInput,
 };
@@ -45,14 +44,17 @@ fn main() {
             }
         };
 
-        if let Some(resp) = handle_request(&store, &req) {
+        if let Some(resp) = handle_request(&store, &req, |event| {
+            let _ = easytodo_core::ipc::notify_desktop(&event);
+        }) {
             let _ = writeln!(out, "{resp}");
             let _ = out.flush();
         }
     }
 }
 
-pub fn handle_request(store: &TodoStore, req: &Value) -> Option<Value> {
+// Only the stdio entry point connects mutations to the user's desktop.
+fn handle_request(store: &TodoStore, req: &Value, notify: impl FnOnce(IpcEvent)) -> Option<Value> {
     let id = req.get("id").cloned();
     let method = req.get("method").and_then(|m| m.as_str()).unwrap_or("");
     let params = req.get("params").cloned().unwrap_or(Value::Null);
@@ -115,7 +117,7 @@ pub fn handle_request(store: &TodoStore, req: &Value) -> Option<Value> {
                 .cloned()
                 .unwrap_or_else(|| json!({}));
 
-            let result = match execute_tool(store, tool_name, &args) {
+            let result = match execute_tool(store, tool_name, &args, notify) {
                 Ok(payload) => json!({
                     "content": [{
                         "type": "text",
@@ -177,7 +179,12 @@ fn compact_todo(t: &Todo) -> Value {
     Value::Object(obj)
 }
 
-fn execute_tool(store: &TodoStore, name: &str, args: &Value) -> Result<Value, String> {
+fn execute_tool(
+    store: &TodoStore,
+    name: &str,
+    args: &Value,
+    notify: impl FnOnce(IpcEvent),
+) -> Result<Value, String> {
     match name {
         "list_todos" => {
             let filter = ListTodosFilter {
@@ -237,7 +244,7 @@ fn execute_tool(store: &TodoStore, name: &str, args: &Value) -> Result<Value, St
             };
             let res = store.add_todo(input).map_err(|e| e.to_string())?;
             if res.created {
-                let _ = notify_desktop(&IpcEvent {
+                notify(IpcEvent {
                     event_type: "todo_created".into(),
                     todo_ids: vec![res.todo.id.clone()],
                     summary: res.todo.title.clone(),
@@ -302,7 +309,7 @@ fn execute_tool(store: &TodoStore, name: &str, args: &Value) -> Result<Value, St
                 } else {
                     first.title.clone()
                 };
-                let _ = notify_desktop(&IpcEvent {
+                notify(IpcEvent {
                     event_type: "todo_created".into(),
                     todo_ids: res.created.iter().map(|t| t.id.clone()).collect(),
                     summary,
@@ -338,7 +345,7 @@ fn execute_tool(store: &TodoStore, name: &str, args: &Value) -> Result<Value, St
                 .complete_todo(id, ActorKind::Ai, reason, source.clone())
                 .map_err(|e| e.to_string())?;
 
-            let _ = notify_desktop(&IpcEvent {
+            notify(IpcEvent {
                 event_type: "todo_completed".into(),
                 todo_ids: vec![done.id.clone()],
                 summary: done.title.clone(),
@@ -359,7 +366,7 @@ fn execute_tool(store: &TodoStore, name: &str, args: &Value) -> Result<Value, St
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| "缺少必填参数 id".to_string())?;
             let todo = store.reopen_todo(id).map_err(|e| e.to_string())?;
-            let _ = notify_desktop(&IpcEvent {
+            notify(IpcEvent {
                 event_type: "todo_reopened".into(),
                 todo_ids: vec![todo.id.clone()],
                 summary: todo.title.clone(),
@@ -402,7 +409,7 @@ fn execute_tool(store: &TodoStore, name: &str, args: &Value) -> Result<Value, St
                 })
                 .map_err(|e| e.to_string())?;
 
-            let _ = notify_desktop(&IpcEvent {
+            notify(IpcEvent {
                 event_type: "todo_updated".into(),
                 todo_ids: vec![todo.id.clone()],
                 summary: todo.title.clone(),
@@ -420,7 +427,7 @@ fn execute_tool(store: &TodoStore, name: &str, args: &Value) -> Result<Value, St
                 .ok_or_else(|| "缺少必填参数 id".to_string())?;
             let deleted = store.delete_todo(id).map_err(|e| e.to_string())?;
             if deleted {
-                let _ = notify_desktop(&IpcEvent {
+                notify(IpcEvent {
                     event_type: "todo_deleted".into(),
                     todo_ids: vec![id.to_string()],
                     summary: String::new(),
@@ -579,6 +586,9 @@ mod tests {
         let dir = tempdir().unwrap();
         let store = TodoStore::open(dir.path().join("mcp.db")).unwrap();
 
+        let mut events = Vec::new();
+        let mut capture = |event| events.push(event);
+
         let init = handle_request(
             &store,
             &json!({
@@ -587,6 +597,7 @@ mod tests {
                 "method": "initialize",
                 "params": { "protocolVersion": "2025-03-26" }
             }),
+            &mut capture,
         )
         .unwrap();
         assert_eq!(init["result"]["serverInfo"]["name"], "easytodo");
@@ -594,7 +605,8 @@ mod tests {
         // Notification returns None
         assert!(handle_request(
             &store,
-            &json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })
+            &json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }),
+            &mut capture,
         )
         .is_none());
 
@@ -602,6 +614,7 @@ mod tests {
         let tools_resp = handle_request(
             &store,
             &json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }),
+            &mut capture,
         )
         .unwrap();
         assert_eq!(tools_resp["result"]["tools"].as_array().unwrap().len(), 8);
@@ -622,6 +635,7 @@ mod tests {
                     }
                 }
             }),
+            &mut capture,
         )
         .unwrap();
         assert_eq!(add_resp["result"]["isError"], false);
@@ -642,6 +656,7 @@ mod tests {
                     "arguments": { "id": todo_id, "reason": "  " }
                 }
             }),
+            &mut capture,
         )
         .unwrap();
         assert_eq!(bad_complete["result"]["isError"], true);
@@ -661,6 +676,7 @@ mod tests {
                     }
                 }
             }),
+            &mut capture,
         )
         .unwrap();
         assert_eq!(ok_complete["result"]["isError"], false);
@@ -674,6 +690,7 @@ mod tests {
                 "method": "tools/call",
                 "params": { "name": "reopen_todo", "arguments": { "id": todo_id } }
             }),
+            &mut capture,
         )
         .unwrap();
         assert_eq!(reopen["result"]["isError"], false);
@@ -686,8 +703,22 @@ mod tests {
                 "method": "tools/call",
                 "params": { "name": "delete_todo", "arguments": { "id": todo_id } }
             }),
+            &mut capture,
         )
         .unwrap();
         assert_eq!(del["result"]["isError"], false);
+
+        // Only successful mutations generate events, all for the temporary database.
+        let kinds: Vec<_> = events.iter().map(|ev| ev.event_type.as_str()).collect();
+        assert_eq!(
+            kinds,
+            [
+                "todo_created",
+                "todo_completed",
+                "todo_reopened",
+                "todo_deleted"
+            ]
+        );
+        assert!(events.iter().all(|ev| ev.todo_ids == [todo_id.as_str()]));
     }
 }
