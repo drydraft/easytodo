@@ -4,6 +4,7 @@ interface ExpandedStage {
   max: number;
   openCount: number;
   allowGrow: boolean;
+  allowShrink?: boolean;
 }
 
 export function pruneHiddenUndos<T>(
@@ -23,13 +24,34 @@ export function pruneHiddenUndos<T>(
   return next;
 }
 
-export function expandedStageHeight({ locked, natural, max, openCount, allowGrow }: ExpandedStage) {
+export function expandedStageHeight({
+  locked,
+  natural,
+  max,
+  openCount,
+  allowGrow,
+  allowShrink = false,
+}: ExpandedStage) {
   // The empty message can be taller than a single card. Keep that extra
   // height temporary so restoring the card returns to the previous size.
   if (openCount === 0) {
-    return { height: Math.min(max, Math.max(locked ?? 0, natural)), locked };
+    const cappedLocked =
+      allowShrink && locked !== null ? Math.min(locked, natural) : (locked ?? 0);
+    return {
+      height: Math.min(max, allowShrink ? natural : Math.max(cappedLocked, natural)),
+      locked: allowShrink && locked !== null ? Math.min(locked, Math.min(max, natural)) : locked,
+    };
   }
-  const height = Math.min(max, allowGrow ? Math.max(locked ?? 0, natural) : locked ?? natural);
+  const height = Math.min(
+    max,
+    allowShrink
+      ? allowGrow
+        ? Math.max(locked ?? 0, natural)
+        : natural
+      : allowGrow
+        ? Math.max(locked ?? 0, natural)
+        : (locked ?? natural),
+  );
   return { height, locked: height };
 }
 

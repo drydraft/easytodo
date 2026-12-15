@@ -30,7 +30,6 @@ interface TodoCardItemProps {
   totalCount: number;
   isDeckStacked: boolean;
   isDeckPeeking: boolean;
-  isDeckTransitioning: boolean;
   isEditing: boolean;
   isFocused: boolean;
   isSelected: boolean;
@@ -39,7 +38,6 @@ interface TodoCardItemProps {
   undoKind?: 'complete' | 'delete';
   isDeleting: boolean;
   isDragging: boolean;
-  isAnyDragging: boolean;
   isKeyboardGrabbed: boolean;
   canReorder: boolean;
   showProjectChip: boolean;
@@ -80,17 +78,12 @@ function isImeComposing(e: React.KeyboardEvent): boolean {
   return e.nativeEvent.isComposing || e.keyCode === 229;
 }
 
-function clamp(v: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, v));
-}
-
 export function TodoCardItem({
   todo,
   index,
   totalCount,
   isDeckStacked,
   isDeckPeeking,
-  isDeckTransitioning,
   isEditing,
   isFocused,
   isSelected,
@@ -99,7 +92,6 @@ export function TodoCardItem({
   undoKind,
   isDeleting,
   isDragging,
-  isAnyDragging,
   isKeyboardGrabbed,
   canReorder,
   showProjectChip,
@@ -135,11 +127,6 @@ export function TodoCardItem({
   const sparkRef = useRef<HTMLSpanElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
-  // Cached rect + rAF coalescing eliminate synchronous layout thrashing during pointermove
-  const cachedRectRef = useRef<DOMRect | null>(null);
-  const pointerRafRef = useRef<number>(0);
-  const pendingPointerRef = useRef<{ x: number; y: number } | null>(null);
-
   const onCompleteDoneRef = useRef(onCompleteAnimDone);
   onCompleteDoneRef.current = onCompleteAnimDone;
   const onUndoDoneRef = useRef(onUndoAnimDone);
@@ -150,14 +137,6 @@ export function TodoCardItem({
   todoRef.current = todo;
   const isUndoing = undoKind !== undefined;
   const undoDirection = undoKind === 'delete' ? 'restore-delete' : 'undo';
-
-  useEffect(() => {
-    return () => {
-      if (pointerRafRef.current) {
-        window.cancelAnimationFrame(pointerRafRef.current);
-      }
-    };
-  }, []);
 
   // Trigger 3-act Complete Choreography (light gray veil -> self-drawing emerald checkmark -> 6px halftone L->R dissolve)
   useEffect(() => {
@@ -274,63 +253,6 @@ export function TodoCardItem({
       : {}),
   };
 
-  const resetPointerResponse = () => {
-    cachedRectRef.current = null;
-    pendingPointerRef.current = null;
-    if (pointerRafRef.current) {
-      window.cancelAnimationFrame(pointerRafRef.current);
-      pointerRafRef.current = 0;
-    }
-    const el = cardRef.current;
-    if (!el) return;
-    el.style.removeProperty('--hover-tx');
-    el.style.removeProperty('--hover-ty');
-  };
-
-  const handlePointerEnter = () => {
-    if (isDeckStacked || isDeckTransitioning || isEditing || isBusy || isAnyDragging) {
-      cachedRectRef.current = null;
-      return;
-    }
-    const el = cardRef.current;
-    if (el) {
-      cachedRectRef.current = el.getBoundingClientRect();
-    }
-  };
-
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (isDeckStacked || isDeckTransitioning || isEditing || isBusy || isAnyDragging) return;
-    const el = cardRef.current;
-    if (!el) return;
-    let rect = cachedRectRef.current;
-    if (!rect || rect.width <= 0) {
-      rect = el.getBoundingClientRect();
-      cachedRectRef.current = rect;
-    }
-    if (rect.width <= 0 || rect.height <= 0) return;
-
-    pendingPointerRef.current = {
-      x: e.clientX - rect.left,
-      y: e.clientY - rect.top,
-    };
-
-    if (!pointerRafRef.current) {
-      pointerRafRef.current = window.requestAnimationFrame(() => {
-        pointerRafRef.current = 0;
-        const pt = pendingPointerRef.current;
-        const curRect = cachedRectRef.current;
-        const cardEl = cardRef.current;
-        if (!pt || !curRect || !cardEl) return;
-        const nx = clamp((pt.x / curRect.width - 0.5) * 2, -1, 1);
-        const ny = clamp((pt.y / curRect.height - 0.5) * 2, -1, 1);
-        cardEl.style.setProperty('--mx', `${pt.x.toFixed(1)}px`);
-        cardEl.style.setProperty('--my', `${pt.y.toFixed(1)}px`);
-        cardEl.style.setProperty('--hover-tx', `${(nx * 0.45).toFixed(2)}px`);
-        cardEl.style.setProperty('--hover-ty', `${(-0.8 + ny * 0.25).toFixed(2)}px`);
-      });
-    }
-  };
-
   const handleCardBodyClick = () => {
     if (isBusy || isDragging) return;
     if (isDeckStacked) {
@@ -362,9 +284,6 @@ export function TodoCardItem({
         } ${isCompleting ? 'is-completing' : ''} ${isUndoing ? 'is-undoing' : ''} ${
           isDeleting ? 'is-deleting' : ''
         } ${isDragging ? 'is-dragging' : ''} ${isKeyboardGrabbed ? 'is-kb-grabbed' : ''}`}
-        onPointerEnter={handlePointerEnter}
-        onPointerMove={handlePointerMove}
-        onPointerLeave={resetPointerResponse}
         onClick={(e) => {
           if (isDeckStacked && !(e.target as HTMLElement).closest('button, input, label')) {
             onExpandDeck();

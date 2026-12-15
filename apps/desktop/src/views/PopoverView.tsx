@@ -9,6 +9,7 @@ import {
   IconCheck,
   IconChevronRight,
   IconClose,
+  IconGrip,
   IconPlus,
   IconReturn,
   IconSearch,
@@ -129,8 +130,17 @@ export function PopoverView() {
   const [kbHintVisible, setKbHintVisible] = useState<boolean>(false);
   const [quickCommitting, setQuickCommitting] = useState<boolean>(false);
   const [newProjectTabKey, setNewProjectTabKey] = useState<string | null>(null);
+  const [quickFlight, setQuickFlight] = useState<{
+    seq: number;
+    key: string;
+    title: string;
+    project: string | null;
+    showGrip: boolean;
+    filterGrowDelta: number;
+  } | null>(null);
 
   const shellRef = useRef<HTMLDivElement>(null);
+  const flightGhostRef = useRef<HTMLDivElement>(null);
   const quickAddFormRef = useRef<HTMLFormElement>(null);
   const quickSuggestRef = useRef<HTMLDivElement>(null);
   const quickInputRef = useRef<HTMLInputElement>(null);
@@ -149,7 +159,15 @@ export function PopoverView() {
   const settledCardIdRef = useRef<string | null>(null);
   const stableKeyMapRef = useRef<Map<string, string>>(new Map());
   const tempToRealIdRef = useRef<Map<string, string>>(new Map());
-  const pendingCreateAnimRef = useRef<{ key: string; composerTop: number } | null>(null);
+  const pendingCreateAnimRef = useRef<{
+    seq: number;
+    key: string;
+    composerTop: number;
+    filterGrowDelta: number;
+  } | null>(null);
+  const flightSeqRef = useRef<number>(0);
+  const ghostAnimRef = useRef<Animation | null>(null);
+  const ghostClearTimerRef = useRef<number | null>(null);
   const pendingQuickCreatesRef = useRef<number>(0);
   const optimisticSeqRef = useRef<number>(0);
   const quickCommitTimerRef = useRef<number | null>(null);
@@ -190,7 +208,11 @@ export function PopoverView() {
   // Monotonic session-locked expanded base height (excludes temporary overlay floors like History / #suggest / inline edit)
   const lockedExpandedHRef = useRef<number | null>(null);
   const allowGrowOnNextLayoutRef = useRef<boolean>(false);
+  const allowShrinkOnNextLayoutRef = useRef<boolean>(false);
   const prevVisibleOpenLenRef = useRef<number>(0);
+  const prevTotalOpenLenRef = useRef<number>(0);
+  const prevTodayDoneLenRef = useRef<number>(0);
+  const prevFilterRef = useRef<string>('__all__');
   const prevMaxStageHRef = useRef<number>(0);
   const suggestFloorRef = useRef<number>(0);
   const autoFollowEditIdRef = useRef<string | null>(null);
@@ -295,6 +317,13 @@ export function PopoverView() {
       closeDeadZoneActiveRef.current = false;
       setDeckPeeking(false);
       keyboardPinnedRef.current = false;
+      setQuickFlight(null);
+      if (ghostClearTimerRef.current) {
+        window.clearTimeout(ghostClearTimerRef.current);
+        ghostClearTimerRef.current = null;
+      }
+      ghostAnimRef.current?.cancel();
+      ghostAnimRef.current = null;
       lockedExpandedHRef.current = null;
       allowGrowOnNextLayoutRef.current = false;
       suggestFloorRef.current = 0;
@@ -580,6 +609,8 @@ export function PopoverView() {
       if (transitionTimerRef.current) window.clearTimeout(transitionTimerRef.current);
       if (quickCommitTimerRef.current) window.clearTimeout(quickCommitTimerRef.current);
       if (newProjectTimerRef.current) window.clearTimeout(newProjectTimerRef.current);
+      if (ghostClearTimerRef.current) window.clearTimeout(ghostClearTimerRef.current);
+      ghostAnimRef.current?.cancel();
       clearHoverTimers();
       document.documentElement.classList.remove('is-dragging-card');
       unlisteners.forEach((p) => p.then((u) => u()));
@@ -738,7 +769,31 @@ export function PopoverView() {
       typeof window !== 'undefined' &&
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const flipDur = reduced ? 160 : createAnim ? 420 : 300;
+    const flipDur = createAnim ? (reduced ? 400 : 460) : reduced ? 160 : 300;
+    const flipEase = createAnim ? 'cubic-bezier(0.22, 0.72, 0.30, 1)' : 'cubic-bezier(0.22, 1, 0.36, 1)';
+
+    let destScrolledVisible = true;
+    if (createAnim) {
+      const resolvedKey = tempToRealIdRef.current.get(createAnim.key) ?? createAnim.key;
+      const targetEl =
+        slotElsRef.current.get(createAnim.key) ?? slotElsRef.current.get(resolvedKey);
+      const scroller = scrollRef.current;
+      if (targetEl && scroller && panelExpandedRef.current) {
+        const elTop = targetEl.offsetTop;
+        const elBottom = elTop + targetEl.offsetHeight;
+        if (elTop <= 16) {
+          if (scroller.scrollTop > 0) {
+            popScrollCtrlRef.current?.scrollToY(0, true);
+          }
+        } else if (
+          elTop < scroller.scrollTop + 10 ||
+          elBottom > scroller.scrollTop + scroller.clientHeight - 10
+        ) {
+          popScrollCtrlRef.current?.scrollToY(Math.max(0, elTop - 14), false);
+          destScrolledVisible = false;
+        }
+      }
+    }
 
     if (prevRects) {
       for (const [id, prevRect] of prevRects.entries()) {
@@ -761,7 +816,7 @@ export function PopoverView() {
           ],
           {
             duration: flipDur,
-            easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+            easing: flipEase,
           },
         );
         if (id === raisedId) {
@@ -779,23 +834,156 @@ export function PopoverView() {
     if (createAnim) {
       const resolvedKey = tempToRealIdRef.current.get(createAnim.key) ?? createAnim.key;
       const el = slotElsRef.current.get(createAnim.key) ?? slotElsRef.current.get(resolvedKey);
-      if (el) {
-        const scroller = scrollRef.current;
-        if (panelExpandedRef.current && scroller) {
-          const viewTop = scroller.scrollTop;
-          const viewH = scroller.clientHeight;
-          const elTop = el.offsetTop;
-          const elBottom = elTop + el.offsetHeight;
-          if (elTop < viewTop + 10 || elBottom > viewTop + viewH - 10) {
-            popScrollCtrlRef.current?.scrollToY(Math.max(0, elTop - 14), false);
-          }
-        }
+      const ghostEl = flightGhostRef.current;
+      const shellEl = shellRef.current;
+      const composerEl = quickAddFormRef.current;
+      if (el && typeof el.animate === 'function') {
+        el.getAnimations().forEach((a) => a.finish());
+        const cardEl = el.querySelector<HTMLElement>('.todo-item') ?? el;
+        const destRect = cardEl.getBoundingClientRect();
+        const canMorphGhost =
+          destScrolledVisible &&
+          ghostEl &&
+          shellEl &&
+          composerEl &&
+          typeof ghostEl.animate === 'function' &&
+          destRect.width > 0 &&
+          destRect.height > 0;
 
-        if (typeof el.animate === 'function') {
-          el.getAnimations().forEach((a) => a.finish());
-          const destRect = el.getBoundingClientRect();
+        el.classList.add('is-entering-flight');
+
+        if (canMorphGhost) {
+          const shellRect = shellEl.getBoundingClientRect();
+          const compRect = composerEl.getBoundingClientRect();
+          const originLeft = shellRect.left + shellEl.clientLeft;
+          const originTop = shellRect.top + shellEl.clientTop;
+          const startX = compRect.left - originLeft;
+          const startY = compRect.top - originTop;
+          const startW = compRect.width;
+          const startH = compRect.height;
+          const destX = destRect.left - originLeft;
+          const destY = destRect.top - originTop + createAnim.filterGrowDelta;
+          const destW = destRect.width;
+          const destH = destRect.height;
+
+          ghostAnimRef.current?.cancel();
+          const morphDur = reduced ? 400 : 460;
+          const seq = createAnim.seq;
+          const gAnim = ghostEl.animate(
+            [
+              {
+                transform: `translate3d(${startX.toFixed(1)}px, ${startY.toFixed(1)}px, 0)`,
+                inlineSize: `${startW.toFixed(1)}px`,
+                blockSize: `${startH.toFixed(1)}px`,
+                borderRadius: '0px',
+                backgroundColor: 'var(--surface-chrome)',
+                borderColor: 'var(--border-subtle)',
+                backdropFilter: 'blur(0px) saturate(1)',
+                boxShadow: '0 2px 8px rgba(8, 14, 12, 0.08)',
+                opacity: 1,
+                easing: 'cubic-bezier(0.22, 0.72, 0.30, 1)',
+              },
+              {
+                offset: 0.28,
+                transform: `translate3d(${(startX + (destX - startX) * 0.42).toFixed(1)}px, ${(startY + (destY - startY) * 0.34).toFixed(1)}px, 0)`,
+                inlineSize: `${(startW + (destW - startW) * 0.65).toFixed(1)}px`,
+                blockSize: `${destH.toFixed(1)}px`,
+                borderRadius: 'var(--radius-card)',
+                backgroundColor: 'var(--surface-card)',
+                borderColor: 'var(--brand-soft-border)',
+                backdropFilter: 'var(--glass-blur-card)',
+                boxShadow:
+                  '0 10px 24px rgba(8, 14, 12, 0.16), 0 0 0 1px var(--brand-soft), var(--card-rim)',
+                opacity: 1,
+                easing: 'cubic-bezier(0.22, 0.72, 0.30, 1)',
+              },
+              {
+                offset: 0.88,
+                transform: `translate3d(${destX.toFixed(1)}px, ${destY.toFixed(1)}px, 0)`,
+                inlineSize: `${destW.toFixed(1)}px`,
+                blockSize: `${destH.toFixed(1)}px`,
+                borderRadius: 'var(--radius-card)',
+                backgroundColor: 'var(--card-glass-bg)',
+                borderColor: 'var(--brand-soft-border)',
+                backdropFilter: 'var(--glass-blur-card)',
+                boxShadow:
+                  '0 10px 26px rgba(8, 14, 12, 0.16), 0 0 0 1px var(--brand-soft), var(--card-rim)',
+                opacity: 1,
+                easing: 'linear',
+              },
+              {
+                offset: 0.92,
+                transform: `translate3d(${destX.toFixed(1)}px, ${destY.toFixed(1)}px, 0)`,
+                inlineSize: `${destW.toFixed(1)}px`,
+                blockSize: `${destH.toFixed(1)}px`,
+                borderRadius: 'var(--radius-card)',
+                backgroundColor: 'var(--card-glass-bg)',
+                borderColor: 'var(--brand-soft-border)',
+                backdropFilter: 'var(--glass-blur-card)',
+                boxShadow:
+                  '0 10px 26px rgba(8, 14, 12, 0.16), 0 0 0 1px var(--brand-soft), var(--card-rim)',
+                opacity: 0,
+              },
+              {
+                offset: 1,
+                transform: `translate3d(${destX.toFixed(1)}px, ${destY.toFixed(1)}px, 0)`,
+                inlineSize: `${destW.toFixed(1)}px`,
+                blockSize: `${destH.toFixed(1)}px`,
+                borderRadius: 'var(--radius-card)',
+                backgroundColor: 'var(--card-glass-bg)',
+                borderColor: 'var(--brand-soft-border)',
+                backdropFilter: 'var(--glass-blur-card)',
+                boxShadow:
+                  '0 10px 26px rgba(8, 14, 12, 0.16), 0 0 0 1px var(--brand-soft), var(--card-rim)',
+                opacity: 0,
+              },
+            ],
+            {
+              duration: morphDur,
+              fill: 'forwards',
+            },
+          );
+          ghostAnimRef.current = gAnim;
+
+          if (ghostClearTimerRef.current) window.clearTimeout(ghostClearTimerRef.current);
+          const finishGhost = () => {
+            if (ghostClearTimerRef.current) {
+              window.clearTimeout(ghostClearTimerRef.current);
+              ghostClearTimerRef.current = null;
+            }
+            if (ghostAnimRef.current === gAnim) {
+              ghostAnimRef.current = null;
+            }
+            if (flightSeqRef.current === seq) {
+              setQuickFlight(null);
+            }
+          };
+          ghostClearTimerRef.current = window.setTimeout(finishGhost, morphDur + 80);
+          gAnim.finished.then(finishGhost).catch(finishGhost);
+
+          const slotAnim = el.animate(
+            [
+              { opacity: 0 },
+              { opacity: 0, offset: 0.89 },
+              { opacity: 1, offset: 0.90 },
+              { opacity: 1, offset: 1 },
+            ],
+            {
+              duration: morphDur,
+            },
+          );
+          const clearSlotTimer = window.setTimeout(() => {
+            el.classList.remove('is-entering-flight');
+          }, morphDur + 140);
+          slotAnim.finished.catch(() => {
+            window.clearTimeout(clearSlotTimer);
+            el.classList.remove('is-entering-flight');
+          });
+        } else {
+          if (flightSeqRef.current === createAnim.seq) {
+            setQuickFlight(null);
+          }
           const startDy = clamp(createAnim.composerTop - destRect.top, -240, -18);
-          el.classList.add('is-entering-flight');
           const keyframes = reduced
             ? [{ opacity: 0 }, { opacity: 1 }]
             : [
@@ -828,14 +1016,22 @@ export function PopoverView() {
 
   // Deterministic, session-locked height calculation (ZERO ResizeObserver transition restarts & ZERO pointer drift!)
   useLayoutEffect(() => {
+    const hasUndoBar = Boolean(undoBar && !historyOpen);
     const filterBarH = filterTabs.length > 0 ? 34 : 0;
-    const chromeH = 44 + 42 + filterBarH + 35 + 2;
+    const footerH = (hasUndoBar ? 66 : 34) + 1;
+    const chromeH = 44 + 42 + filterBarH + footerH + 2;
     const maxStageH = Math.max(92, MAX_POPOVER_SHELL_H - chromeH);
     const prevMaxStageH = prevMaxStageHRef.current;
     prevMaxStageHRef.current = maxStageH;
     const inner = scrollInnerRef.current;
     const prevOpenLen = prevVisibleOpenLenRef.current;
     prevVisibleOpenLenRef.current = visibleOpen.length;
+    const prevTotalOpenLen = prevTotalOpenLenRef.current;
+    prevTotalOpenLenRef.current = snap.open.length;
+    const prevDoneLen = prevTodayDoneLenRef.current;
+    prevTodayDoneLenRef.current = snap.todayDone.length;
+    const prevFilter = prevFilterRef.current;
+    prevFilterRef.current = filter;
 
     const suggestFloor = projectSuggestStageFloor(projectSuggestions.length, filterBarH);
     if (projectSuggestions.length === 0) {
@@ -847,6 +1043,7 @@ export function PopoverView() {
     if (!panelExpanded) {
       lockedExpandedHRef.current = null;
       allowGrowOnNextLayoutRef.current = false;
+      allowShrinkOnNextLayoutRef.current = false;
 
       if (visibleOpen.length > 0) {
         const compactH = Math.min(stackedDeckH + DECK_SECTION_PAD_Y, maxStageH);
@@ -854,7 +1051,7 @@ export function PopoverView() {
         setStageHeightPx(nextH);
         setScrollOverflowing(false);
       } else {
-        const emptyNaturalH = Math.ceil(inner?.scrollHeight ?? 148);
+        const emptyNaturalH = Math.ceil(inner?.offsetHeight ?? inner?.scrollHeight ?? 148);
         const nextH = Math.min(maxStageH, Math.max(emptyNaturalH, suggestFloorRef.current));
         setStageHeightPx(nextH);
         setScrollOverflowing(emptyNaturalH > nextH + 1);
@@ -885,7 +1082,7 @@ export function PopoverView() {
         }
       }
     }
-    const rawInnerH = Math.ceil(inner?.scrollHeight ?? 0);
+    const rawInnerH = Math.ceil(inner?.offsetHeight ?? 0);
     const baseNaturalH = Math.max(0, rawInnerH - sumEditorOuterH);
     const targetNaturalH = baseNaturalH + activeEditorTargetH;
     let kbHintH = 0;
@@ -896,6 +1093,14 @@ export function PopoverView() {
     }
     const lockableNaturalH = Math.max(0, baseNaturalH - kbHintH);
 
+    const externalDeleteShrank =
+      filter === prevFilter &&
+      snap.open.length < prevTotalOpenLen &&
+      snap.todayDone.length <= prevDoneLen &&
+      deletingRef.current.size === 0 &&
+      completingRef.current.size === 0;
+    const allowShrink = allowShrinkOnNextLayoutRef.current || externalDeleteShrank;
+
     const stage = expandedStageHeight({
       locked: lockedExpandedHRef.current,
       natural: lockableNaturalH,
@@ -905,9 +1110,11 @@ export function PopoverView() {
         allowGrowOnNextLayoutRef.current ||
         visibleOpen.length > prevOpenLen ||
         (prevMaxStageH > 0 && maxStageH > prevMaxStageH),
+      allowShrink,
     });
     lockedExpandedHRef.current = stage.locked;
     allowGrowOnNextLayoutRef.current = false;
+    allowShrinkOnNextLayoutRef.current = false;
 
     // Temporary overlay floors (inline editor, kb grab hint, History sheet, #project suggestions)
     // expand the stage while active without polluting lockedExpandedHRef.
@@ -944,6 +1151,7 @@ export function PopoverView() {
     kbGrabbedId,
     kbHintVisible,
     historyOpen,
+    undoBar,
     projectSuggestions.length,
     filter,
     reportHitRect,
@@ -1625,9 +1833,15 @@ export function PopoverView() {
   const handleDeleteAnimDone = useCallback(
     (todo: Todo) => {
       captureFlipRects(null);
+      allowShrinkOnNextLayoutRef.current = true;
+      setSnap((prev) => ({
+        ...prev,
+        open: prev.open.filter((t) => t.id !== todo.id),
+      }));
       api
         .deleteTodo(todo.id)
         .then(() => {
+          allowShrinkOnNextLayoutRef.current = true;
           showUndoBar({
             kind: 'delete',
             title: todo.title,
@@ -1637,7 +1851,9 @@ export function PopoverView() {
           });
           return refresh();
         })
-        .catch(() => {})
+        .catch(() => {
+          refresh();
+        })
         .finally(() => {
           deletingRef.current.delete(todo.id);
           setDeletingIds(new Set(deletingRef.current));
@@ -1912,7 +2128,10 @@ export function PopoverView() {
 
     const nextOpenAll = insertTodoInSortOrder(snapRef.current.open, optimisticTodo);
     const nextVisible = filterOpenTodos(nextOpenAll, nextFilter, null);
-    const targetVisibleIdx = nextVisible.findIndex((t) => t.id === tempId);
+    const hadFilterBar = snapRef.current.open.some((t) => Boolean(t.project));
+    const willHaveFilterBar = nextOpenAll.some((t) => Boolean(t.project));
+    const filterGrowDelta = !hadFilterBar && willHaveFilterBar ? 34 : 0;
+    const flightSeq = ++flightSeqRef.current;
 
     setQuickText('');
     setFeaturedTodoId(null);
@@ -1932,18 +2151,27 @@ export function PopoverView() {
       }, 720);
     }
 
-    if (!panelExpandedRef.current && targetVisibleIdx > 0) {
-      expandPanel(true, true);
-    }
+    // Always expand and pin when submitting from Quick-Add so rapid multi-task entry never auto-collapses
+    expandPanel(true, true);
     if (nextFilter !== filter) {
       setFilter(nextFilter);
     }
 
     captureFlipRects(null);
     pendingCreateAnimRef.current = {
+      seq: flightSeq,
       key: tempId,
       composerTop: composerRect?.top ?? 44,
+      filterGrowDelta,
     };
+    setQuickFlight({
+      seq: flightSeq,
+      key: tempId,
+      title,
+      project: nextFilter === '__all__' ? project : null,
+      showGrip: nextVisible.length > 1,
+      filterGrowDelta,
+    });
     allowGrowOnNextLayoutRef.current = true;
     pendingQuickCreatesRef.current += 1;
 
@@ -2229,7 +2457,9 @@ export function PopoverView() {
         <div className="quick-add-wrap">
           <form
             ref={quickAddFormRef}
-            className={`quick-add ${quickCommitting ? 'is-committing' : ''}`}
+            className={`quick-add ${quickCommitting ? 'is-committing' : ''} ${
+              quickCommitting && quickText.length === 0 ? 'is-morph-reset' : ''
+            }`}
             onSubmit={handleQuickAddForm}
           >
             <label htmlFor="quick-add-field" className="sr-only">
@@ -2244,6 +2474,11 @@ export function PopoverView() {
               className="quick-add-input"
               type="text"
               value={quickText}
+              onPointerDown={() => {
+                if (panelExpandedRef.current) {
+                  keyboardPinnedRef.current = true;
+                }
+              }}
               onChange={(e) => setQuickText(e.target.value)}
               onKeyDown={(e) => {
                 if (projectSuggestions.length > 0) {
@@ -2336,7 +2571,9 @@ export function PopoverView() {
         )}
 
         <div
-          className={`popover-body-stage ${panelExpanded ? 'is-expanded' : 'is-compact'}`}
+          className={`popover-body-stage ${panelExpanded ? 'is-expanded' : 'is-compact'} ${
+            quickFlight ? 'is-quick-creating' : ''
+          }`}
           style={stageHeightPx !== null ? { blockSize: `${stageHeightPx}px` } : undefined}
           onTransitionEnd={(e) => {
             const target = e.target as HTMLElement;
@@ -2439,7 +2676,6 @@ export function PopoverView() {
                         totalCount={visibleOpen.length}
                         isDeckStacked={isDeckStacked}
                         isDeckPeeking={deckPeeking}
-                        isDeckTransitioning={deckTransitioning}
                         isEditing={editingId === t.id}
                         isFocused={activeFocusKey === `open:${t.id}`}
                         isSelected={selectedIdx === idx}
@@ -2448,7 +2684,6 @@ export function PopoverView() {
                         undoKind={undoingIds.get(t.id)}
                         isDeleting={deletingIds.has(t.id)}
                         isDragging={draggingId === t.id}
-                        isAnyDragging={draggingId !== null}
                         isKeyboardGrabbed={kbGrabbedId === t.id}
                         canReorder={canReorder}
                         showProjectChip={filter === '__all__'}
@@ -2552,20 +2787,6 @@ export function PopoverView() {
               }
             }}
           />
-
-          {/* Floating Overlay Undo Pill (Zero layout shift / Zero pointer drift) */}
-          {undoBar && !historyOpen && (
-            <div className="pop-undo-bar" data-kind={undoBar.kind} role="status" aria-live="polite">
-              <span className="pop-undo-text">
-                {undoBar.kind === 'delete' ? '已删除 ' : '已完成 '}
-                <strong>{undoBar.title}</strong>
-              </span>
-              <button className="btn btn-sm" type="button" onClick={executeUndo}>
-                <IconUndo size={11} />
-                撤销
-              </button>
-            </div>
-          )}
 
           {/* In-Place Overlay History Sheet (Slides up smoothly without moving footer button!) */}
           <div
@@ -2696,7 +2917,47 @@ export function PopoverView() {
               </span>
             </div>
           </div>
+
+          {undoBar && !historyOpen && (
+            <div className="pop-undo-bar" data-kind={undoBar.kind} role="status" aria-live="polite">
+              <span className="pop-undo-text">
+                {undoBar.kind === 'delete' ? '已删除 ' : '已完成 '}
+                <strong>{undoBar.title}</strong>
+              </span>
+              <button className="btn btn-sm" type="button" onClick={executeUndo}>
+                <IconUndo size={11} />
+                撤销
+              </button>
+            </div>
+          )}
         </footer>
+
+        {quickFlight && (
+          <div
+            key={quickFlight.seq}
+            ref={flightGhostRef}
+            className="quick-flight-ghost"
+            aria-hidden="true"
+          >
+            <div className="qfg-row">
+              <span className={`qfg-leading ${quickFlight.showGrip ? 'has-grip' : ''}`}>
+                <span className="qfg-plus">
+                  <IconPlus size={14} />
+                </span>
+                <span className="qfg-card-icons">
+                  {quickFlight.showGrip && (
+                    <span className="qfg-grip">
+                      <IconGrip size={12} />
+                    </span>
+                  )}
+                  <span className="qfg-cb" />
+                </span>
+              </span>
+              <span className="qfg-title">{quickFlight.title}</span>
+              {quickFlight.project && <span className="qfg-proj">{quickFlight.project}</span>}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -42,6 +42,32 @@ test('the expanded stage still holds the pointer target when tasks remain or con
   assert.equal(expandedStageHeight({ ...single, openCount: 2, allowGrow: true }).height, 139);
 });
 
+test('deleting items shrinks locked height to fit remaining cards cleanly', () => {
+  const fourCards = expandedStageHeight({ locked: null, natural: 232, max: 383, openCount: 4, allowGrow: false });
+  assert.equal(fourCards.locked, 232);
+  const afterDelete = expandedStageHeight({
+    locked: fourCards.locked,
+    natural: 180,
+    max: 383,
+    openCount: 3,
+    allowGrow: false,
+    allowShrink: true,
+  });
+  assert.equal(afterDelete.height, 180);
+  assert.equal(afterDelete.locked, 180);
+  // Deleting down to 0 fits empty hero cleanly without retaining old 4-card height
+  const emptyAfterDeletes = expandedStageHeight({
+    locked: fourCards.locked,
+    natural: 148,
+    max: 383,
+    openCount: 0,
+    allowGrow: false,
+    allowShrink: true,
+  });
+  assert.equal(emptyAfterDeletes.height, 148);
+  assert.equal(emptyAfterDeletes.locked, 148);
+});
+
 test('inline editing and filtered empty states never pollute the locked base height', () => {
   const base = expandedStageHeight({ locked: null, natural: 128, max: 383, openCount: 2, allowGrow: false });
   assert.equal(base.locked, 128);
