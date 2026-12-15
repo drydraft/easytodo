@@ -3,6 +3,8 @@ import test from 'node:test';
 import {
   expandedStageHeight,
   filterOpenTodos,
+  getStackedDeckHeight,
+  getStackedSlotGeometry,
   insertTodoInSortOrder,
   projectSuggestStageFloor,
   pruneHiddenUndos,
@@ -132,6 +134,28 @@ function playCard(t, direction, reduced = false) {
     tick: (ms) => { frame(start + ms); return finished; },
   };
 }
+
+test('downward stack keeps card 0 anchored at top and preserves monotonic downward order', () => {
+  assert.equal(getStackedDeckHeight(0), 0);
+  assert.equal(getStackedDeckHeight(1), 44);
+  assert.equal(getStackedDeckHeight(2), 52);
+  assert.equal(getStackedDeckHeight(3), 59);
+  assert.equal(getStackedDeckHeight(6), 59);
+
+  for (const peeking of [false, true]) {
+    const s0 = getStackedSlotGeometry(0, peeking);
+    const s1 = getStackedSlotGeometry(1, peeking);
+    const s2 = getStackedSlotGeometry(2, peeking);
+    const s3 = getStackedSlotGeometry(3, peeking);
+    assert.equal(s0.translateY, 0);
+    assert.equal(s0.scale, 1);
+    assert.equal(s0.visualTop, 0);
+    assert.ok(s0.visualTop < s1.visualTop && s1.visualTop < s2.visualTop);
+    assert.ok(s0.visualBottom < s1.visualBottom && s1.visualBottom < s2.visualBottom);
+    assert.equal(s3.opacity, 0);
+    assert.equal(s3.visualBottom, s2.visualBottom);
+  }
+});
 
 test('undo delete reveals the card from the left, without drawing a completion check', (t) => {
   const fx = playCard(t, 'restore-delete');

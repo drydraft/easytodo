@@ -1820,7 +1820,7 @@
     translate: 0 -50%;
     box-shadow: 0 0 6px var(--brand-glow);
   }
-  .todo-deck.is-stacked {
+  .todo-deck.is-stacked:not(.is-staggering) {
     block-size: var(--deck-stacked-h, 59px);
     overflow: visible;
   }
@@ -1851,7 +1851,8 @@
   .todo-card-slot.is-entering-flight .todo-item::before {
     background: var(--brand);
   }
-  .popover-shell.is-expanded .todo-deck.is-expanded > .todo-card-slot:last-child {
+  .popover-shell.is-expanded .todo-deck.is-expanded > .todo-card-slot:last-child,
+  .todo-deck.is-staggering.is-stacked > .todo-card-slot:last-child {
     margin-block-end: 4px;
   }
   /* Promote compositor layers strictly during active motion to keep idle GPU memory minimal */
@@ -1891,6 +1892,12 @@
       linear(0, 0.071 7.1%, 0.216 14.3%, 0.375 21.4%, 0.520 28.6%, 0.642 35.7%, 0.740 42.9%, 0.815 50.0%, 0.871 57.1%, 0.913 64.3%, 0.944 71.4%, 0.966 78.6%, 0.981 85.7%, 0.992 92.9%, 1),
       cubic-bezier(0.2, 0.8, 0.2, 1);
   }
+  .todo-deck.is-stacked:not(.is-peeking) > .todo-card-slot.is-stack-overflow {
+    transition-duration: 320ms, 180ms;
+    transition-timing-function:
+      linear(0, 0.059 7.1%, 0.186 14.3%, 0.331 21.4%, 0.470 28.6%, 0.591 35.7%, 0.692 42.9%, 0.774 50.0%, 0.838 57.1%, 0.887 64.3%, 0.924 71.4%, 0.952 78.6%, 0.973 85.7%, 0.989 92.9%, 1),
+      cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
   .todo-deck.is-stacked > .todo-card-slot.is-stack-overflow {
     pointer-events: none;
   }
@@ -1901,7 +1908,8 @@
     transition-delay: 0ms;
   }
 
-  /* Card Surface: crisp solid stacked card -> smoothly transitions to translucent frosted glass on expand */
+  /* Card Surface: crisp solid stacked card -> smoothly transitions to translucent frosted glass on expand.
+     Skip interpolating backdrop-filter radius/box-shadow so collapse stays locked on compositor frames. */
   .todo-item {
     position: relative;
     border-radius: var(--radius-card);
@@ -1916,16 +1924,21 @@
     transition:
       translate 240ms cubic-bezier(0.22, 1, 0.36, 1),
       scale 240ms cubic-bezier(0.22, 1, 0.36, 1),
-      box-shadow 320ms cubic-bezier(0.22, 1, 0.36, 1),
-      border-color 280ms cubic-bezier(0.22, 1, 0.36, 1),
-      background-color 360ms cubic-bezier(0.22, 1, 0.36, 1),
-      backdrop-filter 360ms cubic-bezier(0.22, 1, 0.36, 1);
+      border-color 240ms cubic-bezier(0.22, 1, 0.36, 1),
+      background-color 300ms cubic-bezier(0.22, 1, 0.36, 1);
   }
   .popover-shell.is-expanded .todo-deck.is-expanded .todo-item {
     background-color: var(--card-glass-bg);
     background-image: var(--card-sheen-grad);
     backdrop-filter: var(--glass-blur-card);
     box-shadow: 0 2px 10px rgba(15, 23, 21, 0.045), var(--card-rim);
+  }
+  .todo-deck.is-stacked .todo-item {
+    transition:
+      translate 200ms cubic-bezier(0.22, 1, 0.36, 1),
+      scale 200ms cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 180ms var(--ease),
+      background-color 150ms var(--ease);
   }
   .todo-deck.is-stacked > .todo-card-slot[data-rank="0"] .todo-item {
     background-color: var(--surface-card);
@@ -1937,17 +1950,17 @@
   }
   .todo-deck.is-stacked > .todo-card-slot[data-rank="1"] .todo-item {
     background-color: var(--surface-card-back-1);
-    border-color: var(--border-card-back);
-    box-shadow: 0 -1px 4px rgba(8, 14, 12, 0.05), var(--card-rim);
+    border-color: var(--border-window);
+    box-shadow: var(--deck-shadow-expanded), var(--card-rim);
   }
   .todo-deck.is-stacked > .todo-card-slot:not([data-rank="0"]):not([data-rank="1"]) .todo-item {
     background-color: var(--surface-card-back-2);
-    border-color: var(--border-subtle);
-    box-shadow: 0 -1px 3px rgba(8, 14, 12, 0.04);
+    border-color: var(--border-card-back);
+    box-shadow: var(--deck-shadow-expanded);
   }
   .todo-deck.is-stacked > .todo-card-slot:not([data-rank="0"]) .todo-row {
     opacity: 0;
-    transition: opacity 320ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: opacity 140ms var(--ease);
   }
 
   /* Restrained tactile hover & whisper-soft neighbor ripple (paused during deck flight & drag) */
@@ -2549,13 +2562,9 @@
     visibility: hidden;
     pointer-events: none;
     transition:
-      opacity 320ms cubic-bezier(0.22, 1, 0.36, 1),
-      translate 320ms cubic-bezier(0.22, 1, 0.36, 1),
-      visibility 320ms;
-    transition-timing-function:
-      linear(0, 0.059 7.1%, 0.186 14.3%, 0.331 21.4%, 0.470 28.6%, 0.591 35.7%, 0.692 42.9%, 0.774 50.0%, 0.838 57.1%, 0.887 64.3%, 0.924 71.4%, 0.952 78.6%, 0.973 85.7%, 0.989 92.9%, 1),
-      linear(0, 0.059 7.1%, 0.186 14.3%, 0.331 21.4%, 0.470 28.6%, 0.591 35.7%, 0.692 42.9%, 0.774 50.0%, 0.838 57.1%, 0.887 64.3%, 0.924 71.4%, 0.952 78.6%, 0.973 85.7%, 0.989 92.9%, 1),
-      linear;
+      opacity 260ms cubic-bezier(0.22, 1, 0.36, 1),
+      translate 280ms cubic-bezier(0.22, 1, 0.36, 1),
+      visibility 260ms;
     transition-behavior: allow-discrete;
   }
   .section-head {
@@ -2888,7 +2897,7 @@
       transition-duration: 380ms, 380ms, 380ms;
     }
     .today-done-section.is-compact-hidden {
-      transition-duration: 320ms, 320ms, 320ms;
+      transition-duration: 260ms, 280ms, 260ms;
     }
     .todo-item {
       transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);

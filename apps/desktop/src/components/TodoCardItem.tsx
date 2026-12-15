@@ -2,27 +2,9 @@ import React, { useEffect, useLayoutEffect, useRef } from 'react';
 import { IconGrip, IconNote, IconPin, IconTrash } from './Icons';
 import type { Todo } from '../types';
 import { playTodoCardChoreography } from '../utils/halftoneWave';
+import { getStackedSlotGeometry } from '../views/popoverLayout';
 
 const BIG_CHECK_PATH = 'M 4.5 15.2 L 15.2 24.8 Q 24.6 14.2 37.5 4.4';
-
-// Upward stack geometry matching the reference silhouette:
-// rank 0 sits at the front/bottom of the stack, rank 1 peeks 8px above it, rank 2 peeks 15px above it.
-export const TODO_CARD_HEIGHT = 44;
-export const TODO_CARD_GAP = 8;
-export const TODO_CARD_STRIDE = TODO_CARD_HEIGHT + TODO_CARD_GAP;
-const UPWARD_PEEK_OFFSETS = [0, 8, 15] as const;
-const UPWARD_ANTICIPATION_OFFSETS = [0, 11, 20] as const;
-
-export function getUpwardStackTopPeek(count: number): number {
-  if (count <= 1) return 0;
-  const depth = Math.min(count, 3);
-  return UPWARD_PEEK_OFFSETS[depth - 1];
-}
-
-export function getUpwardStackDeckHeight(count: number): number {
-  if (count <= 0) return 0;
-  return TODO_CARD_HEIGHT + getUpwardStackTopPeek(count);
-}
 
 interface TodoCardItemProps {
   todo: Todo;
@@ -225,19 +207,9 @@ export function TodoCardItem({
   const isBusy = isCompleting || isUndoing || isDeleting;
   const isTopCard = index === 0;
 
-  // Upward-stacked transforms (with gentle hover-intent anticipation lift when peeking)
-  const topPeek = getUpwardStackTopPeek(totalCount);
-  const stackDepth = Math.min(index, 2);
-  const peekUp = isDeckPeeking
-    ? UPWARD_ANTICIPATION_OFFSETS[stackDepth]
-    : UPWARD_PEEK_OFFSETS[stackDepth];
-  const targetStackedTop = topPeek - peekUp;
-  const stackTranslateY = targetStackedTop - index * TODO_CARD_STRIDE;
-  const baseScale =
-    index === 0 ? 1 : index === 1 ? 0.945 : index === 2 ? 0.89 : 0.85;
-  const stackScale =
-    isDeckPeeking && index > 0 && index <= 2 ? Number((baseScale + 0.012).toFixed(3)) : baseScale;
-  const stackOpacity = index === 0 ? 1 : index === 1 ? 0.96 : index === 2 ? 0.84 : 0;
+  // Downward-tucked notification stack (Card 0 stays top-front; Card 1/2 fan gently downward on peek)
+  const { translateY: stackTranslateY, scale: stackScale, opacity: stackOpacity } =
+    getStackedSlotGeometry(index, isDeckPeeking);
 
   const slotStyle: React.CSSProperties = {
     zIndex: isDragging ? 80 : isKeyboardGrabbed ? 70 : Math.max(1, totalCount - index),

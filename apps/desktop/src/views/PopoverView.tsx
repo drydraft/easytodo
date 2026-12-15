@@ -16,10 +16,7 @@ import {
   IconSettings,
   IconUndo,
 } from '../components/Icons';
-import {
-  getUpwardStackDeckHeight,
-  TodoCardItem,
-} from '../components/TodoCardItem';
+import { TodoCardItem } from '../components/TodoCardItem';
 import {
   LinearScrollbar,
   type LinearScrollbarHandle,
@@ -32,6 +29,7 @@ import type { AppSettings, FocusPayload, Todo, TodoSnapshot } from '../types';
 import {
   expandedStageHeight,
   filterOpenTodos,
+  getStackedDeckHeight,
   insertTodoInSortOrder,
   projectSuggestStageFloor,
   pruneHiddenUndos,
@@ -711,14 +709,22 @@ export function PopoverView() {
     reportHitRect();
     const shell = shellRef.current;
     if (!shell || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => reportHitRect());
+    let lastTransitionSyncAt = 0;
+    const ro = new ResizeObserver(() => {
+      if (deckTransitioning && draggingIdRef.current === null) {
+        const now = performance.now();
+        if (now - lastTransitionSyncAt < 48) return;
+        lastTransitionSyncAt = now;
+      }
+      reportHitRect();
+    });
     ro.observe(shell);
     return () => ro.disconnect();
-  }, [reportHitRect]);
+  }, [deckTransitioning, reportHitRect]);
 
   useEffect(() => {
     reportHitRect();
-    if (!deckTransitioning) return;
+    if (draggingId === null) return;
     let raf = 0;
     const step = () => {
       reportHitRect();
@@ -726,7 +732,7 @@ export function PopoverView() {
     };
     raf = window.requestAnimationFrame(step);
     return () => window.cancelAnimationFrame(raf);
-  }, [deckTransitioning, draggingId, reportHitRect]);
+  }, [draggingId, reportHitRect]);
 
   // Promote taskbar-clicked todo (`featuredTodoId`) to Card #1 while keeping relative order for the rest
   const visibleOpen = useMemo(
@@ -751,7 +757,7 @@ export function PopoverView() {
 
   const isStackable = visibleOpen.length > 1;
   const isDeckStacked = isStackable && !panelExpanded;
-  const stackedDeckH = getUpwardStackDeckHeight(visibleOpen.length);
+  const stackedDeckH = getStackedDeckHeight(visibleOpen.length);
   const hasExpandableContent = isStackable || (visibleOpen.length > 0 && snap.todayDone.length > 0);
   const canReorder = visibleOpen.length > 1 && !isDeckStacked;
 

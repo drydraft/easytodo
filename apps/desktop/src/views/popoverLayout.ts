@@ -1,3 +1,50 @@
+export const TODO_CARD_HEIGHT = 44;
+export const TODO_CARD_GAP = 8;
+export const TODO_CARD_STRIDE = TODO_CARD_HEIGHT + TODO_CARD_GAP;
+export const STACK_PEEK_OFFSETS = [0, 8, 15] as const;
+export const STACK_ANTICIPATION_OFFSETS = [0, 11, 20] as const;
+
+export function getStackedBottomPeek(count: number): number {
+  if (count <= 1) return 0;
+  const depth = Math.min(count, 3);
+  return STACK_PEEK_OFFSETS[depth - 1];
+}
+
+export function getStackedDeckHeight(count: number): number {
+  if (count <= 0) return 0;
+  return TODO_CARD_HEIGHT + getStackedBottomPeek(count);
+}
+
+/**
+ * Compute downward-tucked card stack geometry with `transform-origin: top center`.
+ * Rank 0 stays anchored at Row 1 (`y = 0`, `scale = 1`) right beneath Quick-Add/Filter,
+ * while subsequent cards peek smoothly beneath Card 0's bottom edge (`+8px`, `+15px`)
+ * so expanding and collapsing always move monotonically along the same vertical axis.
+ */
+export function getStackedSlotGeometry(index: number, isPeeking: boolean) {
+  const stackDepth = Math.min(index, 2);
+  const scale = index === 0 ? 1 : index === 1 ? 0.945 : index === 2 ? 0.89 : 0.85;
+  const stackScale =
+    isPeeking && index > 0 && index <= 2 ? Number((scale + 0.012).toFixed(3)) : scale;
+  const peekDown =
+    index === 0
+      ? 0
+      : isPeeking
+        ? STACK_ANTICIPATION_OFFSETS[stackDepth]
+        : STACK_PEEK_OFFSETS[stackDepth];
+  const visualBottom = TODO_CARD_HEIGHT + peekDown;
+  const visualTop = visualBottom - TODO_CARD_HEIGHT * stackScale;
+  const translateY = Number((visualTop - index * TODO_CARD_STRIDE).toFixed(2));
+  const stackOpacity = index === 0 ? 1 : index === 1 ? 0.96 : index === 2 ? 0.84 : 0;
+  return {
+    visualTop: Number(visualTop.toFixed(2)),
+    visualBottom: Number(visualBottom.toFixed(2)),
+    translateY,
+    scale: stackScale,
+    opacity: stackOpacity,
+  };
+}
+
 interface ExpandedStage {
   locked: number | null;
   natural: number;
