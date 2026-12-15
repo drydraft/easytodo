@@ -1730,7 +1730,7 @@
     position: relative;
     flex: 0 0 auto;
     overflow: hidden;
-    transition: block-size 380ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: block-size 400ms cubic-bezier(0.22, 1, 0.36, 1);
     transition-timing-function: linear(0, 0.071 7.1%, 0.216 14.3%, 0.375 21.4%, 0.520 28.6%, 0.642 35.7%, 0.740 42.9%, 0.815 50.0%, 0.871 57.1%, 0.913 64.3%, 0.944 71.4%, 0.966 78.6%, 0.981 85.7%, 0.992 92.9%, 1);
   }
   .popover-body-stage::before {
@@ -1741,13 +1741,13 @@
     z-index: 0;
     background: var(--stage-ambient);
     opacity: 0;
-    transition: opacity 380ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: opacity 400ms cubic-bezier(0.22, 1, 0.36, 1);
   }
   .popover-shell.is-expanded .popover-body-stage::before {
     opacity: 1;
   }
   .popover-body-stage.is-compact {
-    transition: block-size 320ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: block-size 340ms cubic-bezier(0.22, 1, 0.36, 1);
     transition-timing-function: linear(0, 0.059 7.1%, 0.186 14.3%, 0.331 21.4%, 0.470 28.6%, 0.591 35.7%, 0.692 42.9%, 0.774 50.0%, 0.838 57.1%, 0.887 64.3%, 0.924 71.4%, 0.952 78.6%, 0.973 85.7%, 0.989 92.9%, 1);
   }
   .popover-body-stage.is-quick-creating {
@@ -1757,7 +1757,7 @@
     transition: opacity 320ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
-  /* Main Scroll List & Upward Stacked Card Deck */
+  /* Main Scroll List & Downward-Tucked Compact Deck with Cursor-Wave Expand */
   .pop-scroll {
     position: relative;
     z-index: 1;
@@ -1831,8 +1831,8 @@
     transform: translate3d(0, 0, 0) scale(1);
     opacity: 1;
     transition:
-      transform 380ms cubic-bezier(0.22, 1, 0.36, 1),
-      opacity 380ms cubic-bezier(0.22, 1, 0.36, 1);
+      transform 340ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 320ms cubic-bezier(0.22, 1, 0.36, 1);
     transition-timing-function:
       linear(0, 0.071 7.1%, 0.216 14.3%, 0.375 21.4%, 0.520 28.6%, 0.642 35.7%, 0.740 42.9%, 0.815 50.0%, 0.871 57.1%, 0.913 64.3%, 0.944 71.4%, 0.966 78.6%, 0.981 85.7%, 0.992 92.9%, 1),
       linear(0, 0.071 7.1%, 0.216 14.3%, 0.375 21.4%, 0.520 28.6%, 0.642 35.7%, 0.740 42.9%, 0.815 50.0%, 0.871 57.1%, 0.913 64.3%, 0.944 71.4%, 0.966 78.6%, 0.981 85.7%, 0.992 92.9%, 1);
@@ -1878,22 +1878,22 @@
   }
   .todo-deck.is-stacked:not(.is-peeking) > .todo-card-slot {
     transition:
-      transform 320ms cubic-bezier(0.22, 1, 0.36, 1),
-      opacity 320ms cubic-bezier(0.22, 1, 0.36, 1);
+      transform 300ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 300ms cubic-bezier(0.22, 1, 0.36, 1);
     transition-timing-function:
       linear(0, 0.059 7.1%, 0.186 14.3%, 0.331 21.4%, 0.470 28.6%, 0.591 35.7%, 0.692 42.9%, 0.774 50.0%, 0.838 57.1%, 0.887 64.3%, 0.924 71.4%, 0.952 78.6%, 0.973 85.7%, 0.989 92.9%, 1),
       linear(0, 0.059 7.1%, 0.186 14.3%, 0.331 21.4%, 0.470 28.6%, 0.591 35.7%, 0.692 42.9%, 0.774 50.0%, 0.838 57.1%, 0.887 64.3%, 0.924 71.4%, 0.952 78.6%, 0.973 85.7%, 0.989 92.9%, 1);
   }
   .todo-deck.is-peeking > .todo-card-slot {
     transition:
-      transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
-      opacity 200ms var(--ease);
+      transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 180ms var(--ease);
     transition-timing-function:
       linear(0, 0.071 7.1%, 0.216 14.3%, 0.375 21.4%, 0.520 28.6%, 0.642 35.7%, 0.740 42.9%, 0.815 50.0%, 0.871 57.1%, 0.913 64.3%, 0.944 71.4%, 0.966 78.6%, 0.981 85.7%, 0.992 92.9%, 1),
       cubic-bezier(0.2, 0.8, 0.2, 1);
   }
   .todo-deck.is-stacked:not(.is-peeking) > .todo-card-slot.is-stack-overflow {
-    transition-duration: 320ms, 180ms;
+    transition-duration: 300ms, 170ms;
     transition-timing-function:
       linear(0, 0.059 7.1%, 0.186 14.3%, 0.331 21.4%, 0.470 28.6%, 0.591 35.7%, 0.692 42.9%, 0.774 50.0%, 0.838 57.1%, 0.887 64.3%, 0.924 71.4%, 0.952 78.6%, 0.973 85.7%, 0.989 92.9%, 1),
       cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -1902,10 +1902,14 @@
     pointer-events: none;
   }
 
-  /* Synchronized deck transitions (0ms stagger so cards, header tools, and stage expand/collapse together) */
+  /* Pointer-origin radial wave on expand and smooth bottom-up fan tuck on collapse */
   .todo-deck.is-staggering.is-expanded > .todo-card-slot,
   .todo-deck.is-staggering.is-stacked:not(.is-peeking) > .todo-card-slot {
-    transition-delay: 0ms;
+    transition-delay: var(--wave-slot-delay, 0ms);
+  }
+  .todo-deck.is-staggering.is-expanded > .todo-card-slot:not([data-rank="0"]) .todo-row {
+    transition: opacity 210ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition-delay: var(--wave-row-delay, 0ms);
   }
 
   /* Card Surface: crisp solid stacked card -> smoothly transitions to translucent frosted glass on expand.
@@ -1922,16 +1926,27 @@
     translate: 0px 0px;
     scale: 1;
     transition:
-      translate 240ms cubic-bezier(0.22, 1, 0.36, 1),
-      scale 240ms cubic-bezier(0.22, 1, 0.36, 1),
-      border-color 240ms cubic-bezier(0.22, 1, 0.36, 1),
-      background-color 300ms cubic-bezier(0.22, 1, 0.36, 1);
+      translate 220ms cubic-bezier(0.22, 1, 0.36, 1),
+      scale 220ms cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 220ms cubic-bezier(0.22, 1, 0.36, 1),
+      background-color 260ms cubic-bezier(0.22, 1, 0.36, 1);
   }
   .popover-shell.is-expanded .todo-deck.is-expanded .todo-item {
     background-color: var(--card-glass-bg);
     background-image: var(--card-sheen-grad);
     backdrop-filter: var(--glass-blur-card);
     box-shadow: 0 2px 10px rgba(15, 23, 21, 0.045), var(--card-rim);
+  }
+  .popover-shell.is-expanded:not(.is-transitioning):not(.is-reordering)
+    .todo-deck.is-expanded
+    > .todo-card-slot:not(.is-kb-grabbed):not(:has(.is-editing, .is-completing, .is-undoing, .is-deleting))
+    .todo-item {
+    translate: 0px var(--prox-y, 0px);
+    scale: var(--prox-scale, 1);
+    transition:
+      border-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+      background-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 180ms var(--ease);
   }
   .todo-deck.is-stacked .todo-item {
     transition:
@@ -1960,37 +1975,25 @@
   }
   .todo-deck.is-stacked > .todo-card-slot:not([data-rank="0"]) .todo-row {
     opacity: 0;
-    transition: opacity 140ms var(--ease);
+    transition: opacity 130ms var(--ease);
+    transition-delay: 0ms;
   }
 
-  /* Restrained tactile hover & whisper-soft neighbor ripple (paused during deck flight & drag) */
+  /* Restrained tactile hover & 120fps proximity breathing (paused during deck flight & drag) */
   .popover-shell:not(.is-transitioning):not(.is-reordering)
     .todo-deck.is-expanded
     .todo-item:hover:not(.is-completing):not(.is-undoing):not(.is-deleting):not(.is-editing) {
     border-color: var(--brand-soft-border);
     background-color: var(--card-glass-hover);
     box-shadow: var(--card-hover-shadow), var(--card-rim);
-    translate: 0px -0.8px;
-    scale: 1.003;
+    translate: 0px var(--prox-y, -0.8px);
+    scale: var(--prox-scale, 1.003);
   }
   .popover-shell:not(.is-transitioning):not(.is-reordering)
     .todo-deck.is-expanded
     .todo-item:active:not(.is-completing):not(.is-undoing):not(.is-deleting):not(.is-editing):not(:has(button:active, input:active, label:active)) {
-    translate: 0px 0px;
-    scale: 0.996;
-  }
-  .popover-shell:not(.is-transitioning):not(.is-reordering)
-    .todo-deck.is-expanded
-    .todo-card-slot:has(+ .todo-card-slot:hover)
-    .todo-item:not(.is-completing):not(.is-undoing):not(.is-deleting):not(.is-editing) {
-    translate: 0px -0.45px;
-  }
-  .popover-shell:not(.is-transitioning):not(.is-reordering)
-    .todo-deck.is-expanded
-    .todo-card-slot:hover
-    + .todo-card-slot
-    .todo-item:not(.is-completing):not(.is-undoing):not(.is-deleting):not(.is-editing) {
-    translate: 0px 0.45px;
+    translate: 0px var(--prox-y, 0px);
+    scale: calc(var(--prox-scale, 1) * 0.994);
   }
 
   /* Lifted dragged & keyboard-grabbed card elevation (full opacity, subtle scale, zero rotation) */
@@ -2882,10 +2885,12 @@
       transition-duration: 320ms;
     }
     .todo-card-slot {
-      transition-duration: 380ms, 380ms;
+      transition-duration: 340ms, 320ms;
+      transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1), cubic-bezier(0.22, 1, 0.36, 1);
     }
     .todo-deck.is-stacked:not(.is-peeking) > .todo-card-slot {
-      transition-duration: 320ms, 320ms;
+      transition-duration: 300ms, 300ms;
+      transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1), cubic-bezier(0.22, 1, 0.36, 1);
     }
     .pop-tool-reveal {
       transition-duration: 320ms, 320ms, 320ms, 320ms, 120ms, 120ms;

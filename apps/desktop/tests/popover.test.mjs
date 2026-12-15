@@ -3,11 +3,14 @@ import test from 'node:test';
 import {
   expandedStageHeight,
   filterOpenTodos,
+  getDeckWaveDelays,
+  getExpandedProximityOffsets,
   getStackedDeckHeight,
   getStackedSlotGeometry,
   insertTodoInSortOrder,
   projectSuggestStageFloor,
   pruneHiddenUndos,
+  resolveWaveOriginRank,
 } from '../src/views/popoverLayout.ts';
 import { playTodoCardChoreography } from '../src/utils/halftoneWave.ts';
 
@@ -155,6 +158,52 @@ test('downward stack keeps card 0 anchored at top and preserves monotonic downwa
     assert.equal(s3.opacity, 0);
     assert.equal(s3.visualBottom, s2.visualBottom);
   }
+});
+
+test('pointer-origin wave delays radiate symmetrically up and down on expand and tuck bottom-up on collapse', () => {
+  assert.equal(resolveWaveOriginRank(null, { top: 100, height: 59 }, 6), 0);
+  assert.equal(resolveWaveOriginRank(100, { top: 100, height: 59 }, 6), 0);
+  assert.equal(resolveWaveOriginRank(159, { top: 100, height: 59 }, 6), 4);
+  const midOrigin = resolveWaveOriginRank(129.5, { top: 100, height: 59 }, 6);
+  assert.equal(midOrigin, 2);
+
+  // Bidirectional expand wave radiates outward from origin index 2
+  const expandMid = getDeckWaveDelays(6, midOrigin, 'expand');
+  assert.equal(expandMid[2].slotDelayMs, 0);
+  assert.equal(expandMid[1].slotDelayMs, expandMid[3].slotDelayMs);
+  assert.ok(expandMid[1].slotDelayMs > 0);
+  assert.ok(expandMid[0].slotDelayMs > expandMid[1].slotDelayMs);
+  assert.ok(expandMid[4].slotDelayMs > expandMid[3].slotDelayMs);
+  assert.ok(expandMid[5].slotDelayMs > expandMid[4].slotDelayMs);
+  assert.ok(expandMid[2].rowDelayMs > expandMid[2].slotDelayMs);
+
+  // Collapse folds monotonically from bottom card up so trailing cards never cross front cards
+  const collapse = getDeckWaveDelays(5, 0, 'collapse');
+  assert.equal(collapse[4].slotDelayMs, 0);
+  assert.ok(collapse[3].slotDelayMs > collapse[4].slotDelayMs);
+  assert.ok(collapse[0].slotDelayMs > collapse[1].slotDelayMs);
+  for (const row of collapse) assert.equal(row.rowDelayMs, 0);
+
+  // Reduced motion dampens wave delays gently without zeroing the directional wave
+  const reduced = getDeckWaveDelays(6, 2, 'expand', true);
+  assert.equal(reduced[2].slotDelayMs, 0);
+  assert.ok(reduced[0].slotDelayMs > 0 && reduced[0].slotDelayMs < expandMid[0].slotDelayMs);
+  assert.ok(reduced[2].rowDelayMs > reduced[2].slotDelayMs);
+});
+
+test('expanded proximity wave anchors hovered row at y=0 and gently parts neighbors above and below', () => {
+  const slots = getExpandedProximityOffsets(5, 2, 1, false);
+  assert.equal(slots.length, 5);
+  assert.equal(slots[2].y, 0);
+  assert.ok(slots[2].scale > 1.008 && slots[2].scale <= 1.015);
+  assert.ok(slots[0].y < 0 && slots[1].y < 0);
+  assert.ok(slots[3].y > 0 && slots[4].y > 0);
+  assert.ok(Math.abs(slots[1].y + slots[3].y) < 0.01);
+
+  const reduced = getExpandedProximityOffsets(5, 2, 1, true);
+  assert.equal(reduced[2].y, 0);
+  assert.ok(reduced[2].scale > 1 && reduced[2].scale < slots[2].scale);
+  assert.ok(Math.abs(reduced[1].y) > 0 && Math.abs(reduced[1].y) < Math.abs(slots[1].y));
 });
 
 test('undo delete reveals the card from the left, without drawing a completion check', (t) => {

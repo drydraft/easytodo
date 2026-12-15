@@ -12,6 +12,8 @@ interface TodoCardItemProps {
   totalCount: number;
   isDeckStacked: boolean;
   isDeckPeeking: boolean;
+  waveSlotDelayMs?: number;
+  waveRowDelayMs?: number;
   isEditing: boolean;
   isFocused: boolean;
   isSelected: boolean;
@@ -66,6 +68,8 @@ export function TodoCardItem({
   totalCount,
   isDeckStacked,
   isDeckPeeking,
+  waveSlotDelayMs,
+  waveRowDelayMs,
   isEditing,
   isFocused,
   isSelected,
@@ -216,6 +220,12 @@ export function TodoCardItem({
     ['--stack-y' as string]: `${stackTranslateY}px`,
     ['--stack-scale' as string]: stackScale,
     ['--stack-opacity' as string]: stackOpacity,
+    ...(waveSlotDelayMs !== undefined
+      ? { ['--wave-slot-delay' as string]: `${waveSlotDelayMs}ms` }
+      : {}),
+    ...(waveRowDelayMs !== undefined
+      ? { ['--wave-row-delay' as string]: `${waveRowDelayMs}ms` }
+      : {}),
     ...(useSiblingFallback
       ? {
           ['--sibling-index' as string]: Math.min(index, 6) + 1,
@@ -301,11 +311,9 @@ export function TodoCardItem({
             <div
               className="todo-main"
               title={
-                isDeckStacked
-                  ? '移入或点击展开待办列表'
-                  : isEditing
-                    ? '再次点击保存并收起详情'
-                    : '点击展开编辑与备注'
+                isEditing
+                  ? '再次点击保存并收起详情'
+                  : '点击展开编辑与备注'
               }
               onClick={(e) => {
                 e.stopPropagation();
@@ -338,7 +346,7 @@ export function TodoCardItem({
                   title={todo.pinned ? '取消置顶 (P)' : '置顶到最前 (P)'}
                   aria-label={todo.pinned ? '取消置顶' : '置顶'}
                   aria-pressed={todo.pinned}
-                  disabled={isBusy}
+                  disabled={isBusy || (isDeckStacked && !isTopCard)}
                   onClick={() => onTogglePin(todo)}
                 >
                   <IconPin size={13} filled={todo.pinned} />
@@ -348,7 +356,7 @@ export function TodoCardItem({
                   type="button"
                   title="删除"
                   aria-label="删除"
-                  disabled={isBusy}
+                  disabled={isBusy || (isDeckStacked && !isTopCard)}
                   onClick={() => onDelete(todo)}
                 >
                   <IconTrash size={13} />

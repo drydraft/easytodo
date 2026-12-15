@@ -29,10 +29,15 @@ import type { AppSettings, FocusPayload, Todo, TodoSnapshot } from '../types';
 import {
   expandedStageHeight,
   filterOpenTodos,
+  getDeckWaveDelays,
+  getExpandedProximityOffsets,
   getStackedDeckHeight,
   insertTodoInSortOrder,
   projectSuggestStageFloor,
   pruneHiddenUndos,
+  resolveWaveOriginRank,
+  TODO_CARD_HEIGHT,
+  TODO_CARD_STRIDE,
 } from './popoverLayout';
 
 const EMPTY_SNAP: TodoSnapshot = {
@@ -48,8 +53,8 @@ const MAX_POPOVER_SHELL_H = 540;
 const DECK_SECTION_PAD_Y = 28; // 14px top + 14px bottom
 const MIN_HISTORY_STAGE_H = 268;
 const HOVER_INTENT_MS = 50;
-const EXPAND_SETTLE_MS = 380;
-const COLLAPSE_SETTLE_MS = 320;
+const EXPAND_BASE_SETTLE_MS = 345;
+const COLLAPSE_BASE_SETTLE_MS = 310;
 
 // Feature-detect CSS sibling-index() using a literal time unit (never var())
 const NEEDS_SIBLING_FALLBACK =
@@ -108,10 +113,14 @@ export function PopoverView() {
   const [historyQuery, setHistoryQuery] = useState('');
   const [confirmClearHistory, setConfirmClearHistory] = useState(false);
 
-  // Poised hover-intent + adaptive expand state (always opens compact upward-stacked)
+  // Poised hover-intent + adaptive expand state (always opens compact downward-stacked)
   const [panelExpanded, setPanelExpanded] = useState(false);
   const [deckPeeking, setDeckPeeking] = useState(false);
   const [deckTransitioning, setDeckTransitioning] = useState(false);
+  const [waveSpec, setWaveSpec] = useState<{ mode: 'expand' | 'collapse'; originRank: number }>({
+    mode: 'expand',
+    originRank: 0,
+  });
 
   // Session-locked stage height: prevents pointer drift / target loss on complete, undo, filter, or history
   const [stageHeightPx, setStageHeightPx] = useState<number | null>(null);
@@ -193,15 +202,32 @@ export function PopoverView() {
   const transitionTimerRef = useRef<number | null>(null);
   const intentTimerRef = useRef<number | null>(null);
   const leaveTimerRef = useRef<number | null>(null);
+  const proxRafRef = useRef<number>(0);
 
   const openedAtRef = useRef<number>(0);
   const shellHoveredRef = useRef<boolean>(false);
   const closeDeadZoneActiveRef = useRef<boolean>(false);
   const keyboardPinnedRef = useRef<boolean>(false);
+  const lastPointerClientYRef = useRef<number | null>(null);
   const panelExpandedRef = useRef<boolean>(panelExpanded);
   panelExpandedRef.current = panelExpanded;
   const scrollOverflowingRef = useRef<boolean>(scrollOverflowing);
   scrollOverflowingRef.current = scrollOverflowing;
+
+  // Imperative 120fps expanded-list proximity wave state (zero React re-renders during pointer scrub)
+  const proxActiveRef = useRef<boolean>(false);
+  const proxVisibleIdsRef = useRef<string[]>([]);
+  const proxHoveringRef = useRef<boolean>(false);
+  const proxTargetFRef = useRef<number>(0);
+  const proxCurrentFRef = useRef<number>(0);
+  const proxStrengthRef = useRef<number>(0);
+  const proxLastPosRef = useRef<{ x: number; y: number } | null>(null);
+  const proxLastTickRef = useRef<number>(0);
+  const reducedMotionRef = useRef<boolean>(
+    typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+  );
 
   // Monotonic session-locked expanded base height (excludes temporary overlay floors like History / #suggest / inline edit)
   const lockedExpandedHRef = useRef<number | null>(null);
@@ -234,6 +260,9 @@ export function PopoverView() {
   draggingIdRef.current = draggingId;
   const kbGrabbedIdRef = useRef<string | null>(kbGrabbedId);
   kbGrabbedIdRef.current = kbGrabbedId;
+
+  const selectedIdxRef = useRef<number>(selectedIdx);
+  selectedIdxRef.current = selectedIdx;
 
   const registerSlotEl = useCallback((id: string, el: HTMLDivElement | null) => {
     if (el) {
@@ -276,6 +305,88 @@ export function PopoverView() {
     );
   }, []);
 
+  const stopProxLoop = useCallback(() => {
+    if (proxRafRef.current) {
+      window.cancelAnimationFrame(proxRafRef.current);
+      proxRafRef.current = 0;
+    }
+    proxLastTickRef.current = 0;
+  }, []);
+
+  const applyProxStyles = useCallback((focalValue: number, strength: number) => {
+    const ids = proxVisibleIdsRef.current;
+    const count = ids.length;
+    if (!proxActiveRef.current || count <= 1) return;
+    const slots = getExpandedProximityOffsets(
+      count,
+      focalValue,
+      strength,
+      reducedMotionRef.current,
+    );
+    for (let i = 0; i < count; i++) {
+      const slotEl = slotElsRef.current.get(ids[i]);
+      const geom = slots[i];
+      if (!slotEl || !geom) continue;
+      slotEl.style.setProperty('--prox-y', `${geom.y.toFixed(2)}px`);
+      slotEl.style.setProperty('--prox-scale', geom.scale.toFixed(4));
+    }
+  }, []);
+
+  const clearProxStyles = useCallback(() => {
+    stopProxLoop();
+    proxStrengthRef.current = 0;
+    for (const slotEl of slotElsRef.current.values()) {
+      slotEl.style.removeProperty('--prox-y');
+      slotEl.style.removeProperty('--prox-scale');
+    }
+  }, [stopProxLoop]);
+
+  const startProxLoop = useCallback(() => {
+    if (proxRafRef.current || !proxActiveRef.current) return;
+    proxLastTickRef.current = 0;
+    const step = (now: number) => {
+      if (!proxActiveRef.current) {
+        proxRafRef.current = 0;
+        proxLastTickRef.current = 0;
+        return;
+      }
+      const dt = proxLastTickRef.current
+        ? clamp((now - proxLastTickRef.current) / 1000, 0.001, 0.05)
+        : 1 / 60;
+      proxLastTickRef.current = now;
+
+      const maxIdx = Math.max(0, proxVisibleIdsRef.current.length - 1);
+      const targetF = clamp(proxTargetFRef.current, 0, maxIdx);
+      const currentF = clamp(proxCurrentFRef.current, 0, maxIdx);
+      const targetS = proxHoveringRef.current ? 1 : 0;
+      const currentS = proxStrengthRef.current;
+
+      const nextF = currentF + (targetF - currentF) * (1 - Math.exp(-dt * 24));
+      const sRate = targetS > currentS ? 18 : 13;
+      const nextS = currentS + (targetS - currentS) * (1 - Math.exp(-dt * sRate));
+
+      proxCurrentFRef.current = nextF;
+      proxStrengthRef.current = nextS;
+
+      if (Math.abs(targetF - nextF) < 0.0015 && Math.abs(targetS - nextS) < 0.002) {
+        proxCurrentFRef.current = targetF;
+        proxStrengthRef.current = targetS;
+        if (targetS === 0) {
+          clearProxStyles();
+        } else {
+          applyProxStyles(targetF, targetS);
+        }
+        proxRafRef.current = 0;
+        proxLastTickRef.current = 0;
+        return;
+      }
+
+      applyProxStyles(nextF, nextS);
+      proxRafRef.current = window.requestAnimationFrame(step);
+    };
+    proxRafRef.current = window.requestAnimationFrame(step);
+  }, [applyProxStyles, clearProxStyles]);
+
   const markTransitionWindow = useCallback((ms: number) => {
     setDeckTransitioning(true);
     if (transitionTimerRef.current) window.clearTimeout(transitionTimerRef.current);
@@ -283,6 +394,19 @@ export function PopoverView() {
       transitionTimerRef.current = null;
       setDeckTransitioning(false);
     }, ms);
+  }, []);
+
+  // Capture current viewport rects of every card slot for smooth FLIP animations on reorder/pin
+  const captureFlipRects = useCallback((raisedId: string | null = null) => {
+    const rects = new Map<string, DOMRect>();
+    for (const [id, el] of slotElsRef.current.entries()) {
+      if (typeof el.getAnimations === 'function') {
+        el.getAnimations().forEach((a) => a.finish());
+      }
+      rects.set(id, el.getBoundingClientRect());
+    }
+    pendingFlipRectsRef.current = rects;
+    settledCardIdRef.current = raisedId;
   }, []);
 
   const expandPanel = useCallback(
@@ -294,10 +418,21 @@ export function PopoverView() {
         keyboardPinnedRef.current = true;
       }
       if (panelExpandedRef.current) return;
+      const count = visibleOpenRef.current.length;
+      const originRank = pinForKeyboard
+        ? 0
+        : resolveWaveOriginRank(
+            lastPointerClientYRef.current,
+            deckRef.current?.getBoundingClientRect() ?? null,
+            count,
+          );
+      setWaveSpec({ mode: 'expand', originRank });
       panelExpandedRef.current = true;
       setPanelExpanded(true);
       if (withMotion) {
-        markTransitionWindow(EXPAND_SETTLE_MS);
+        const delays = getDeckWaveDelays(count, originRank, 'expand', reducedMotionRef.current);
+        const maxD = delays.reduce((m, d) => Math.max(m, d.slotDelayMs), 0);
+        markTransitionWindow(maxD + EXPAND_BASE_SETTLE_MS);
       } else {
         if (transitionTimerRef.current) {
           window.clearTimeout(transitionTimerRef.current);
@@ -312,6 +447,8 @@ export function PopoverView() {
   const collapsePanel = useCallback(
     (instant = false) => {
       clearHoverTimers();
+      clearProxStyles();
+      proxLastPosRef.current = null;
       closeDeadZoneActiveRef.current = false;
       setDeckPeeking(false);
       keyboardPinnedRef.current = false;
@@ -324,6 +461,7 @@ export function PopoverView() {
       ghostAnimRef.current = null;
       lockedExpandedHRef.current = null;
       allowGrowOnNextLayoutRef.current = false;
+      allowShrinkOnNextLayoutRef.current = false;
       suggestFloorRef.current = 0;
       autoFollowEditIdRef.current = null;
       setSelectedIdx(-1);
@@ -333,6 +471,8 @@ export function PopoverView() {
       setKbHintVisible(false);
       popScrollCtrlRef.current?.resetToTop(instant);
       if (!panelExpandedRef.current) return;
+      const count = visibleOpenRef.current.length;
+      setWaveSpec({ mode: 'collapse', originRank: 0 });
       panelExpandedRef.current = false;
       setPanelExpanded(false);
       if (instant) {
@@ -342,10 +482,12 @@ export function PopoverView() {
         }
         setDeckTransitioning(false);
       } else {
-        markTransitionWindow(COLLAPSE_SETTLE_MS);
+        const delays = getDeckWaveDelays(count, 0, 'collapse', reducedMotionRef.current);
+        const maxD = delays.reduce((m, d) => Math.max(m, d.slotDelayMs), 0);
+        markTransitionWindow(maxD + COLLAPSE_BASE_SETTLE_MS);
       }
     },
-    [clearHoverTimers, markTransitionWindow],
+    [clearHoverTimers, clearProxStyles, markTransitionWindow],
   );
 
   const scheduleHoverCollapse = useCallback(() => {
@@ -429,19 +571,6 @@ export function PopoverView() {
     api.updatePopoverHitRect(next).catch(() => {});
   }, []);
 
-  // Capture current viewport rects of every card slot for smooth FLIP animations on reorder/pin
-  const captureFlipRects = useCallback((raisedId: string | null = null) => {
-    const rects = new Map<string, DOMRect>();
-    for (const [id, el] of slotElsRef.current.entries()) {
-      if (typeof el.getAnimations === 'function') {
-        el.getAnimations().forEach((a) => a.finish());
-      }
-      rects.set(id, el.getBoundingClientRect());
-    }
-    pendingFlipRectsRef.current = rects;
-    settledCardIdRef.current = raisedId;
-  }, []);
-
   const scrollAndFocus = useCallback((id: string, isDone: boolean) => {
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
@@ -521,6 +650,13 @@ export function PopoverView() {
         }
       }),
       listen('popover-cursor-outside', () => {
+        if (proxHoveringRef.current) {
+          proxHoveringRef.current = false;
+          proxLastPosRef.current = null;
+          if (proxActiveRef.current) {
+            startProxLoop();
+          }
+        }
         if (shellHoveredRef.current) {
           shellHoveredRef.current = false;
           closeDeadZoneActiveRef.current = false;
@@ -538,6 +674,9 @@ export function PopoverView() {
         shellHoveredRef.current = false;
         closeDeadZoneActiveRef.current = false;
         keyboardPinnedRef.current = false;
+        proxHoveringRef.current = false;
+        proxLastPosRef.current = null;
+        lastPointerClientYRef.current = null;
         setFeaturedTodoId(null);
         setActiveFocusKey(null);
         collapsePanel(true);
@@ -594,6 +733,9 @@ export function PopoverView() {
         shellHoveredRef.current = false;
         closeDeadZoneActiveRef.current = false;
         keyboardPinnedRef.current = false;
+        proxHoveringRef.current = false;
+        proxLastPosRef.current = null;
+        lastPointerClientYRef.current = null;
         setActiveFocusKey(null);
         setFeaturedTodoId(null);
         setConfirmClearHistory(false);
@@ -602,7 +744,20 @@ export function PopoverView() {
       }),
     ];
 
+    const mq =
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)')
+        : null;
+    const onMqChange = (ev: MediaQueryListEvent) => {
+      reducedMotionRef.current = ev.matches;
+      if (proxActiveRef.current && proxHoveringRef.current) {
+        applyProxStyles(proxCurrentFRef.current, proxStrengthRef.current);
+      }
+    };
+    mq?.addEventListener?.('change', onMqChange);
+
     return () => {
+      mq?.removeEventListener?.('change', onMqChange);
       if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
       if (transitionTimerRef.current) window.clearTimeout(transitionTimerRef.current);
       if (quickCommitTimerRef.current) window.clearTimeout(quickCommitTimerRef.current);
@@ -610,10 +765,23 @@ export function PopoverView() {
       if (ghostClearTimerRef.current) window.clearTimeout(ghostClearTimerRef.current);
       ghostAnimRef.current?.cancel();
       clearHoverTimers();
+      stopProxLoop();
       document.documentElement.classList.remove('is-dragging-card');
       unlisteners.forEach((p) => p.then((u) => u()));
     };
-  }, [refresh, scrollAndFocus, expandPanel, collapsePanel, clearHoverTimers, cancelPendingHoverIntent, hasInteractionLock, scheduleHoverCollapse]);
+  }, [
+    refresh,
+    scrollAndFocus,
+    expandPanel,
+    collapsePanel,
+    clearHoverTimers,
+    cancelPendingHoverIntent,
+    hasInteractionLock,
+    scheduleHoverCollapse,
+    clearProxStyles,
+    stopProxLoop,
+    startProxLoop,
+  ]);
 
   // All known project names (from open + todayDone + history) for fast # autocomplete
   const knownProjects = useMemo(() => {
@@ -667,6 +835,28 @@ export function PopoverView() {
     hasInteractionLock,
     scheduleHoverCollapse,
   ]);
+
+  // Keep expanded cursor-proximity wave aligned if user scrolls while hovering the deck
+  useEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    const onScroll = () => {
+      if (!proxActiveRef.current || !proxHoveringRef.current) return;
+      const clientY = lastPointerClientYRef.current;
+      const deckEl = deckRef.current;
+      const count = proxVisibleIdsRef.current.length;
+      if (clientY === null || !deckEl || count <= 1) return;
+      const yInDeck = clientY - deckEl.getBoundingClientRect().top;
+      proxTargetFRef.current = clamp(
+        (yInDeck - TODO_CARD_HEIGHT / 2) / TODO_CARD_STRIDE,
+        0,
+        count - 1,
+      );
+      startProxLoop();
+    };
+    scroller.addEventListener('scroll', onScroll, { passive: true });
+    return () => scroller.removeEventListener('scroll', onScroll);
+  }, [startProxLoop]);
 
   const applyProjectSuggestion = useCallback((projName: string) => {
     setQuickText((prev) => prev.replace(/#[^\s#]*$/, `#${projName} `));
@@ -760,6 +950,54 @@ export function PopoverView() {
   const stackedDeckH = getStackedDeckHeight(visibleOpen.length);
   const hasExpandableContent = isStackable || (visibleOpen.length > 0 && snap.todayDone.length > 0);
   const canReorder = visibleOpen.length > 1 && !isDeckStacked;
+  const isProximityActive =
+    panelExpanded &&
+    !deckTransitioning &&
+    editingId === null &&
+    draggingId === null &&
+    kbGrabbedId === null &&
+    !historyOpen &&
+    visibleOpen.length > 1;
+  const waveDelays = useMemo(
+    () =>
+      deckTransitioning && isStackable
+        ? getDeckWaveDelays(
+            visibleOpen.length,
+            waveSpec.originRank,
+            waveSpec.mode,
+            reducedMotionRef.current,
+          )
+        : null,
+    [deckTransitioning, isStackable, visibleOpen.length, waveSpec],
+  );
+
+  proxActiveRef.current = isProximityActive;
+  proxVisibleIdsRef.current = visibleOpen.map((t) => t.id);
+
+  // Engage or clear expanded-list cursor-proximity wave cleanly around deck transitions
+  useEffect(() => {
+    if (!isProximityActive) {
+      clearProxStyles();
+      return;
+    }
+    if (
+      proxHoveringRef.current &&
+      lastPointerClientYRef.current !== null &&
+      deckRef.current
+    ) {
+      const yInDeck = lastPointerClientYRef.current - deckRef.current.getBoundingClientRect().top;
+      const targetF = clamp(
+        (yInDeck - TODO_CARD_HEIGHT / 2) / TODO_CARD_STRIDE,
+        0,
+        Math.max(0, proxVisibleIdsRef.current.length - 1),
+      );
+      proxTargetFRef.current = targetF;
+      if (proxStrengthRef.current < 0.02) {
+        proxCurrentFRef.current = targetF;
+      }
+      startProxLoop();
+    }
+  }, [isProximityActive, clearProxStyles, startProxLoop]);
 
   // Execute smooth FLIP displacement + composer Flight-to-Slot entrance animations
   useLayoutEffect(() => {
@@ -771,10 +1009,7 @@ export function PopoverView() {
     const raisedId = settledCardIdRef.current;
     settledCardIdRef.current = null;
 
-    const reduced =
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const reduced = reducedMotionRef.current;
     const flipDur = createAnim ? (reduced ? 400 : 460) : reduced ? 160 : 300;
     const flipEase = createAnim ? 'cubic-bezier(0.22, 0.72, 0.30, 1)' : 'cubic-bezier(0.22, 1, 0.36, 1)';
 
@@ -1391,7 +1626,11 @@ export function PopoverView() {
             dragSlotEl.style.removeProperty('--drag-y');
           }
           setDraggingId(null);
-          if (draggedRectBeforeClear && dragSlotEl && typeof dragSlotEl.animate === 'function') {
+          if (
+            draggedRectBeforeClear &&
+            dragSlotEl &&
+            typeof dragSlotEl.animate === 'function'
+          ) {
             dragSlotEl.scrollIntoView({ block: 'nearest', inline: 'nearest' });
             const destRect = dragSlotEl.getBoundingClientRect();
             const dy = draggedRectBeforeClear.top - destRect.top;
@@ -1467,6 +1706,7 @@ export function PopoverView() {
         document.documentElement.classList.add('is-dragging-card');
         session.lastAutoScrollAt = 0;
         session.autoScrollRaf = window.requestAnimationFrame(stepAutoScroll);
+        return;
       }
 
       updateDragVisualsAndDropSpot(session);
@@ -2275,7 +2515,7 @@ export function PopoverView() {
     return e.clientX >= rect.left - 3 && e.clientY <= rect.bottom + 5;
   }, []);
 
-  // Poised hover-intent flow: instant tactile stack lift (0ms) -> synchronized bloom (80ms)
+  // Poised hover-intent flow: instant tactile stack lift (0ms) -> pointer-origin wave bloom (50ms)
   const beginHoverIntent = useCallback(() => {
     if (leaveTimerRef.current) {
       window.clearTimeout(leaveTimerRef.current);
@@ -2303,6 +2543,7 @@ export function PopoverView() {
       leaveTimerRef.current = null;
     }
     shellHoveredRef.current = true;
+    lastPointerClientYRef.current = e.clientY;
     if (panelExpandedRef.current) {
       closeDeadZoneActiveRef.current = false;
       return;
@@ -2327,6 +2568,7 @@ export function PopoverView() {
       leaveTimerRef.current = null;
     }
     shellHoveredRef.current = true;
+    lastPointerClientYRef.current = e.clientY;
     if (panelExpandedRef.current) {
       closeDeadZoneActiveRef.current = false;
       return;
@@ -2350,9 +2592,70 @@ export function PopoverView() {
     shellHoveredRef.current = false;
     closeDeadZoneActiveRef.current = false;
     cancelPendingHoverIntent();
+    if (proxHoveringRef.current) {
+      proxHoveringRef.current = false;
+      proxLastPosRef.current = null;
+      if (proxActiveRef.current) {
+        startProxLoop();
+      }
+    }
     if (keyboardPinnedRef.current || hasInteractionLock()) return;
     scheduleHoverCollapse();
   };
+
+  // Gentle 120fps vertical proximity wave while gliding across the expanded card list
+  const handleDeckSectionPointerMove = useCallback(
+    (e: React.PointerEvent<HTMLElement>) => {
+      proxHoveringRef.current = true;
+      lastPointerClientYRef.current = e.clientY;
+      if (!proxActiveRef.current) return;
+
+      const prevPos = proxLastPosRef.current;
+      const dx = prevPos ? e.clientX - prevPos.x : 0;
+      const dy = prevPos ? e.clientY - prevPos.y : 0;
+      proxLastPosRef.current = { x: e.clientX, y: e.clientY };
+
+      // Stabilize focus when moving horizontally onto a card's checkbox/actions/drag-handle
+      const ctrlEl = (e.target as HTMLElement | null)?.closest?.(
+        '.cb-slot, .todo-hover-actions, .drag-handle',
+      );
+      if (ctrlEl && Math.abs(dx) > Math.abs(dy) * 1.25 && Math.abs(dy) < 4) {
+        const slotEl = ctrlEl.closest<HTMLElement>('.todo-card-slot');
+        if (slotEl?.dataset.rank !== undefined) {
+          const rank = Number(slotEl.dataset.rank);
+          if (Number.isFinite(rank)) {
+            proxTargetFRef.current = rank;
+            startProxLoop();
+            return;
+          }
+        }
+      }
+
+      const deckEl = deckRef.current;
+      const count = proxVisibleIdsRef.current.length;
+      if (!deckEl || count <= 1) return;
+      const yInDeck = e.clientY - deckEl.getBoundingClientRect().top;
+      const nextF = clamp(
+        (yInDeck - TODO_CARD_HEIGHT / 2) / TODO_CARD_STRIDE,
+        0,
+        count - 1,
+      );
+      if (proxStrengthRef.current < 0.02) {
+        proxCurrentFRef.current = nextF;
+      }
+      proxTargetFRef.current = nextF;
+      startProxLoop();
+    },
+    [startProxLoop],
+  );
+
+  const handleDeckSectionPointerLeave = useCallback(() => {
+    proxHoveringRef.current = false;
+    proxLastPosRef.current = null;
+    if (proxActiveRef.current) {
+      startProxLoop();
+    }
+  }, [startProxLoop]);
 
   const activeScopeProject = filter !== '__all__' && filter !== '__none__' ? filter : null;
   const hasQuickInput = quickText.trim().length > 0;
@@ -2664,7 +2967,12 @@ export function PopoverView() {
                   </div>
                 )
               ) : (
-                <div className="todo-deck-section">
+                <div
+                  className="todo-deck-section"
+                  onPointerEnter={handleDeckSectionPointerMove}
+                  onPointerMove={handleDeckSectionPointerMove}
+                  onPointerLeave={handleDeckSectionPointerLeave}
+                >
                   <div
                     ref={deckRef}
                     className={`todo-deck ${isDeckStacked ? 'is-stacked' : 'is-expanded'} ${
@@ -2682,6 +2990,8 @@ export function PopoverView() {
                         totalCount={visibleOpen.length}
                         isDeckStacked={isDeckStacked}
                         isDeckPeeking={deckPeeking}
+                        waveSlotDelayMs={waveDelays?.[idx]?.slotDelayMs}
+                        waveRowDelayMs={waveDelays?.[idx]?.rowDelayMs}
                         isEditing={editingId === t.id}
                         isFocused={activeFocusKey === `open:${t.id}`}
                         isSelected={selectedIdx === idx}

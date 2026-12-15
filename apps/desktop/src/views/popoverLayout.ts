@@ -45,6 +45,122 @@ export function getStackedSlotGeometry(index: number, isPeeking: boolean) {
   };
 }
 
+export interface DeckWaveDelay {
+  slotDelayMs: number;
+  rowDelayMs: number;
+}
+
+export interface ExpandedProximitySlot {
+  y: number;
+  scale: number;
+  proximity: number;
+}
+
+/**
+ * Resolve the continuous card-index origin (`[0, min(count - 1, 4)]`) from the pointer's
+ * vertical position over the compact deck so expand waves radiate smoothly up and down
+ * from where the user's mouse entered.
+ */
+export function resolveWaveOriginRank(
+  pointerClientY: number | null,
+  deckRect: { top: number; height: number } | null,
+  count: number,
+): number {
+  if (count <= 1 || pointerClientY === null || !deckRect || deckRect.height <= 0) {
+    return 0;
+  }
+  const norm = Math.max(0, Math.min(1, (pointerClientY - deckRect.top) / deckRect.height));
+  return Number((norm * Math.min(count - 1, 4)).toFixed(3));
+}
+
+/**
+ * Compute staggered per-card CSS transition delays for pointer-origin expand waves
+ * and clean bottom-to-top fan-folding collapse waves.
+ */
+export function getDeckWaveDelays(
+  count: number,
+  originRank: number,
+  mode: 'expand' | 'collapse',
+  reducedMotion = false,
+): DeckWaveDelay[] {
+  if (count <= 0) return [];
+  if (count === 1) {
+    return [{ slotDelayMs: 0, rowDelayMs: 0 }];
+  }
+
+  const maxOrigin = Math.max(0, count - 1);
+  const clampedOrigin = Math.max(0, Math.min(maxOrigin, originRank));
+
+  if (mode === 'expand') {
+    const maxCap = reducedMotion ? 80 : 115;
+    const rowLag = reducedMotion ? 16 : 24;
+    return Array.from({ length: count }, (_, i) => {
+      const dist = Math.abs(i - clampedOrigin);
+      const slotDelayMs = Math.round(maxCap * (1 - Math.exp(-dist * 0.36)));
+      return {
+        slotDelayMs,
+        rowDelayMs: slotDelayMs + rowLag,
+      };
+    });
+  }
+
+  // Collapse tucks lower-zIndex cards from bottom upward so cards never cross in front
+  const maxCollapseCap = reducedMotion ? 56 : 84;
+  return Array.from({ length: count }, (_, i) => {
+    const fromBottom = maxOrigin - i;
+    const slotDelayMs = Math.round(maxCollapseCap * (1 - Math.exp(-fromBottom * 0.38)));
+    return {
+      slotDelayMs,
+      rowDelayMs: 0,
+    };
+  });
+}
+
+/**
+ * Compute gentle compositor-only cursor-proximity offsets for the fully expanded card list:
+ * the hovered card holds `y = 0` with subtle forward scale (`1.011`), while cards immediately
+ * above and below part smoothly (`±2px`) without changing total deck height or clipping text.
+ * Under `reducedMotion`, motion amplitude is softened cleanly without disappearing on Windows.
+ */
+export function getExpandedProximityOffsets(
+  count: number,
+  focalIndex: number | null,
+  strength = 1,
+  reducedMotion = false,
+): ExpandedProximitySlot[] {
+  if (count <= 0) return [];
+  const k = Math.max(0, Math.min(1, strength));
+  if (focalIndex === null || k <= 0.001) {
+    return Array.from({ length: count }, () => ({ y: 0, scale: 1, proximity: 0 }));
+  }
+
+  const f = Math.max(0, Math.min(count - 1, focalIndex));
+  const sigma = 1.35;
+  const amp = reducedMotion ? 0.52 : 1;
+
+  return Array.from({ length: count }, (_, i) => {
+    const signed = i - f;
+    const absDist = Math.abs(signed);
+    const focus = Math.exp(-0.5 * (absDist / sigma) ** 2);
+    const scaleDelta = (-0.005 + 0.016 * focus) * k * amp;
+    const scale = Number((1 + scaleDelta).toFixed(4));
+
+    let y = 0;
+    if (absDist > 0.001) {
+      const dir = signed > 0 ? 1 : -1;
+      const ramp = Math.sin(Math.min(1, absDist / 1.05) * (Math.PI / 2));
+      const tail = Math.exp(-0.5 * (Math.max(0, absDist - 0.85) / 1.25) ** 2);
+      y = Number((dir * 2.1 * ramp * tail * k * amp).toFixed(2));
+    }
+
+    return {
+      y,
+      scale,
+      proximity: Number((focus * k).toFixed(4)),
+    };
+  });
+}
+
 interface ExpandedStage {
   locked: number | null;
   natural: number;
