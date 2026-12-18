@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { Suspense, lazy, useEffect } from 'react';
 import ReactDOM from 'react-dom/client';
 import { listen } from '@tauri-apps/api/event';
 import { api } from './api';
@@ -6,8 +6,11 @@ import type { AppSettings } from './types';
 import { PopoverView } from './views/PopoverView';
 import { TaskbarStripView } from './views/TaskbarStripView';
 import { ToastView } from './views/ToastView';
-import { WizardView } from './views/WizardView';
 import './styles.css';
+
+const WizardView = lazy(() =>
+  import('./views/WizardView').then((m) => ({ default: m.WizardView })),
+);
 
 export function applyTheme(theme: string) {
   const mode = theme === 'light' || theme === 'dark' ? theme : 'system';
@@ -70,7 +73,11 @@ function App() {
     case 'toast':
       return <ToastView />;
     case 'wizard':
-      return <WizardView />;
+      return (
+        <Suspense fallback={null}>
+          <WizardView />
+        </Suspense>
+      );
     default:
       return <PopoverView />;
   }

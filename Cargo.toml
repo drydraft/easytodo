@@ -3,11 +3,12 @@ resolver = "2"
 members = [
     "crates/easytodo-core",
     "crates/easytodo-mcp",
+    "crates/easytodo-anim",
     "apps/desktop/src-tauri",
 ]
 
 [workspace.package]
-version = "1.0.9"
+version = "1.1.0"
 edition = "2021"
 license = "MIT"
 authors = ["EasyTodo Contributors"]
@@ -43,3 +44,6 @@ lto = true
 opt-level = "s"
 panic = "abort"
 strip = true
+
+[profile.release.package.easytodo-anim]
+opt-level = 3

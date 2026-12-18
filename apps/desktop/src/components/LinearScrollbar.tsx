@@ -22,10 +22,9 @@ function clamp(v: number, min: number, max: number): number {
 }
 
 /**
- * Floating Linear-style overlay scrollbar with full pointer-captured thumb dragging,
- * elastic rubber-band over-drag past top/bottom bounds (matching mouse-wheel overscroll),
- * and macOS-like elastic thumb compression.
- * Updates DOM transforms imperatively via `update()` for zero React re-renders per frame.
+ * Floating Linear-style overlay scrollbar powered by the Rust ScrollEngine.
+ * Uses GPU-only `translate3d + scaleY` thumb compression (ZERO per-frame layout reads
+ * or `style.height` writes) and throttles `aria-valuenow` attribute updates.
  */
 export const LinearScrollbar = React.forwardRef<LinearScrollbarHandle, LinearScrollbarProps>(
   function LinearScrollbar(
@@ -50,11 +49,17 @@ export const LinearScrollbar = React.forwardRef<LinearScrollbarHandle, LinearScr
       thumbBaseH: number;
       trackTravel: number;
       maxScroll: number;
+      lastAriaPct: number;
+      lastEmpty: boolean | null;
+      lastBaseH: number;
     }>({
       thumbY: 0,
       thumbBaseH: MIN_THUMB_PX,
       trackTravel: 1,
       maxScroll: 0,
+      lastAriaPct: -1,
+      lastEmpty: null,
+      lastBaseH: -1,
     });
 
     const renderThumb = (state: ScrollVisualState) => {
@@ -62,42 +67,48 @@ export const LinearScrollbar = React.forwardRef<LinearScrollbarHandle, LinearScr
       const thumb = thumbRef.current;
       if (!track || !thumb) return;
 
-      const maxScroll = Math.max(0, state.scrollHeight - state.clientHeight);
-      if (maxScroll <= 1 || state.clientHeight <= 0) {
-        track.dataset.empty = '1';
+      const m = metricsRef.current;
+      if (state.isEmpty) {
+        if (m.lastEmpty !== true) {
+          m.lastEmpty = true;
+          track.dataset.empty = '1';
+        }
         return;
       }
-      delete track.dataset.empty;
+      if (m.lastEmpty !== false) {
+        m.lastEmpty = false;
+        delete track.dataset.empty;
+      }
 
-      const trackH = Math.max(MIN_THUMB_PX, track.clientHeight - TRACK_INSET_Y * 2);
-      const ratio = state.clientHeight / Math.max(state.scrollHeight, 1);
-      const baseH = clamp(Math.round(trackH * ratio), MIN_THUMB_PX, Math.max(MIN_THUMB_PX, trackH - 12));
-      const trackTravel = Math.max(1, trackH - baseH);
-      const progress = clamp(state.scrollTop / maxScroll, 0, 1);
+      m.thumbBaseH = state.thumbBaseH;
+      m.trackTravel = state.thumbTravel;
+      m.maxScroll = state.maxScroll;
+      m.thumbY = state.thumbY - TRACK_INSET_Y;
 
-      // Continuous macOS/Linear elastic thumb compression when rubber-banding past top or bottom edge
-      const squeeze = Math.abs(state.overscrollPx) * 0.55;
-      const effectiveH = Math.max(18, baseH - squeeze);
-      const effectiveTravel = Math.max(1, trackH - effectiveH);
-      const thumbY = progress * effectiveTravel;
+      // Only touch layout property `height` when content/viewport size changes (never during bounce!)
+      if (state.thumbBaseChanged || Math.abs(state.thumbBaseH - m.lastBaseH) >= 0.5) {
+        m.lastBaseH = state.thumbBaseH;
+        thumb.style.height = `${state.thumbBaseH.toFixed(1)}px`;
+      }
 
-      metricsRef.current = {
-        thumbY: progress * trackTravel,
-        thumbBaseH: baseH,
-        trackTravel,
-        maxScroll,
-      };
+      // GPU compositor-only position + elastic rubber-band squeeze via scaleY
+      if (Math.abs(state.thumbScaleY - 1) > 0.001) {
+        thumb.style.transform = `translate3d(0, ${state.thumbY.toFixed(2)}px, 0) scaleY(${state.thumbScaleY.toFixed(4)})`;
+      } else {
+        thumb.style.transform = `translate3d(0, ${state.thumbY.toFixed(2)}px, 0)`;
+      }
 
-      thumb.style.height = `${effectiveH.toFixed(1)}px`;
-      thumb.style.transform = `translate3d(0, ${(TRACK_INSET_Y + thumbY).toFixed(1)}px, 0)`;
-      track.setAttribute('aria-valuenow', String(Math.round(progress * 100)));
+      if (state.progressPct !== m.lastAriaPct) {
+        m.lastAriaPct = state.progressPct;
+        track.setAttribute('aria-valuenow', String(state.progressPct));
+      }
     };
 
     useImperativeHandle(ref, () => ({
       update: renderThumb,
     }));
 
-    // Keep thumb geometry pixel-accurate across container transitions & content size changes
+    // Keep track & scroll geometry synced in Rust ONLY when container/content actually resizes
     useLayoutEffect(() => {
       const track = trackRef.current;
       const scrollEl = scrollRef.current;
@@ -108,16 +119,10 @@ export const LinearScrollbar = React.forwardRef<LinearScrollbarHandle, LinearScr
 
       const syncNow = () => {
         if (controllerRef.current) {
+          if (track && track.clientHeight > 0) {
+            controllerRef.current.setTrackHeight(track.clientHeight);
+          }
           controllerRef.current.sync();
-        } else {
-          renderThumb({
-            scrollTop: scrollEl.scrollTop,
-            scrollHeight: scrollEl.scrollHeight,
-            clientHeight: scrollEl.clientHeight,
-            overscrollPx: 0,
-            maxBouncePx: 18,
-            isActive: false,
-          });
         }
       };
 
@@ -128,10 +133,15 @@ export const LinearScrollbar = React.forwardRef<LinearScrollbarHandle, LinearScr
         return () => window.cancelAnimationFrame(raf);
       }
 
+      let roRaf = 0;
       const ro = new ResizeObserver(() => {
-        if (!dragRef.current) {
-          syncNow();
-        }
+        if (dragRef.current || roRaf) return;
+        roRaf = window.requestAnimationFrame(() => {
+          roRaf = 0;
+          if (!dragRef.current) {
+            syncNow();
+          }
+        });
       });
       if (track) ro.observe(track);
       ro.observe(scrollEl);
@@ -140,11 +150,11 @@ export const LinearScrollbar = React.forwardRef<LinearScrollbarHandle, LinearScr
       }
       return () => {
         window.cancelAnimationFrame(raf);
+        if (roRaf) window.cancelAnimationFrame(roRaf);
         ro.disconnect();
       };
     }, [scrollRef, controllerRef, visible]);
 
-    // Global grabbing cursor while pointer-dragging the thumb (even if pointer drifts outside narrow track)
     useEffect(() => {
       document.documentElement.classList.toggle('is-dragging-scrollbar', dragging);
       return () => {
@@ -162,18 +172,14 @@ export const LinearScrollbar = React.forwardRef<LinearScrollbarHandle, LinearScr
       e.preventDefault();
       e.stopPropagation();
 
-      const maxScroll = Math.max(0, scrollEl.scrollHeight - scrollEl.clientHeight);
-      if (maxScroll <= 1) return;
+      if (track.clientHeight > 0) {
+        ctrl.setTrackHeight(track.clientHeight);
+      }
+      ctrl.sync();
+      const m = metricsRef.current;
+      if (m.maxScroll <= 1) return;
 
-      const trackH = Math.max(MIN_THUMB_PX, track.clientHeight - TRACK_INSET_Y * 2);
-      const ratio = scrollEl.clientHeight / Math.max(scrollEl.scrollHeight, 1);
-      const thumbBaseH = clamp(
-        Math.round(trackH * ratio),
-        MIN_THUMB_PX,
-        Math.max(MIN_THUMB_PX, trackH - 12),
-      );
-      const trackTravel = Math.max(1, trackH - thumbBaseH);
-      const startThumbY = clamp(scrollEl.scrollTop / maxScroll, 0, 1) * trackTravel;
+      const startThumbY = clamp(scrollEl.scrollTop / m.maxScroll, 0, 1) * m.trackTravel;
 
       try {
         e.currentTarget.setPointerCapture(e.pointerId);
@@ -185,9 +191,9 @@ export const LinearScrollbar = React.forwardRef<LinearScrollbarHandle, LinearScr
         pointerId: e.pointerId,
         startClientY: e.clientY,
         startThumbY,
-        thumbBaseH,
-        trackTravel,
-        maxScroll,
+        thumbBaseH: m.thumbBaseH,
+        trackTravel: m.trackTravel,
+        maxScroll: m.maxScroll,
       };
       setDragging(true);
       onDragStateChange?.(true);
@@ -203,13 +209,9 @@ export const LinearScrollbar = React.forwardRef<LinearScrollbarHandle, LinearScr
       const rawThumbY = st.startThumbY + (e.clientY - st.startClientY);
 
       if (rawThumbY < 0) {
-        // Dragging past top edge -> positive overDragPx stretches content downward smoothly
-        const overPx = -rawThumbY;
-        ctrl.setThumbDrag(0, overPx);
+        ctrl.setThumbDrag(0, -rawThumbY);
       } else if (rawThumbY > st.trackTravel) {
-        // Dragging past bottom edge -> negative overDragPx stretches content upward smoothly
-        const overPx = -(rawThumbY - st.trackTravel);
-        ctrl.setThumbDrag(st.maxScroll, overPx);
+        ctrl.setThumbDrag(st.maxScroll, -(rawThumbY - st.trackTravel));
       } else {
         const nextTop = (rawThumbY / st.trackTravel) * st.maxScroll;
         ctrl.setThumbDrag(nextTop, 0);

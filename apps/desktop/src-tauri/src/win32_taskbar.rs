@@ -921,6 +921,11 @@ mod imp {
         rect(hwnd)
     }
 
+    pub fn is_window_visible(hwnd_raw: isize) -> bool {
+        let hwnd = hwnd_raw as HWND;
+        !hwnd.is_null() && unsafe { IsWindowVisible(hwnd) } != 0
+    }
+
     pub fn cursor_screen_pos() -> Option<(i32, i32)> {
         let mut pt = POINT { x: 0, y: 0 };
         (unsafe { GetCursorPos(&mut pt) } != 0).then_some((pt.x, pt.y))
@@ -1046,6 +1051,7 @@ mod imp {
     pub fn release_taskbar_space() {}
     pub fn measure_xaml_taskbar(_enabled: bool) {}
     pub fn window_screen_rect(_hwnd_raw: isize) -> Option<ScreenRect> { None }
+    pub fn is_window_visible(_hwnd_raw: isize) -> bool { false }
     pub fn cursor_screen_pos() -> Option<(i32, i32)> { None }
     pub fn is_pointer_button_down() -> bool { false }
     pub fn position_popover_above_tray(_hwnd_raw: isize, _scale_factor: f64, _w: f64, _h: f64) {}

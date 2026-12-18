@@ -4,7 +4,7 @@ $Root = Split-Path -Parent $PSScriptRoot
 Set-Location $Root
 
 Write-Host "[1/5] Running Rust unit & protocol tests..." -ForegroundColor Cyan
-cargo test -p easytodo-core -p easytodo-mcp
+cargo test -p easytodo-core -p easytodo-mcp -p easytodo-anim
 if ($LASTEXITCODE) { throw "Rust tests failed" }
 
 Write-Host "[2/5] Building easytodo-mcp.exe (release)..." -ForegroundColor Cyan

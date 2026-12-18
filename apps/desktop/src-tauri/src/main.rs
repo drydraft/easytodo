@@ -44,9 +44,14 @@ const TOAST_H: f64 = 116.0;
 
 struct PopoverHitState {
     visible: bool,
+    hwnd: Option<isize>,
+    scale: f64,
     rect: Option<win32_taskbar::HitRectLogical>,
     pointer_locked: bool,
     ignoring: bool,
+    last_cursor: Option<(i32, i32)>,
+    last_btn_down: bool,
+    rect_dirty: bool,
 }
 
 struct AppState {
@@ -128,33 +133,47 @@ fn emit_todos_changed(app: &AppHandle) {
 }
 
 fn sync_popover_hit_testing(app: &AppHandle) {
-    let state = app.state::<AppState>();
-    let (visible, rect, pointer_locked, prev_ignoring) = {
-        let Ok(guard) = state.popover_hit.lock() else {
-            return;
-        };
-        (guard.visible, guard.rect, guard.pointer_locked, guard.ignoring)
-    };
-    if !visible {
-        return;
-    }
-    let Some(win) = app.get_webview_window("popover") else {
-        return;
-    };
-    if !win.is_visible().unwrap_or(false) {
-        return;
-    }
-    let Some(hwnd) = hwnd_of(&win) else {
-        return;
-    };
-    let Some(win_rect) = win32_taskbar::window_screen_rect(hwnd) else {
-        return;
-    };
     let Some(cursor) = win32_taskbar::cursor_screen_pos() else {
         return;
     };
-    let scale = win.scale_factor().unwrap_or(1.0);
     let btn_down = win32_taskbar::is_pointer_button_down();
+
+    let state = app.state::<AppState>();
+    let (hwnd, scale, rect, pointer_locked, prev_ignoring) = {
+        let Ok(mut guard) = state.popover_hit.lock() else {
+            return;
+        };
+        if !guard.visible {
+            return;
+        }
+        // Zero-overhead fast path when cursor, button state, and hit rect are unchanged
+        if !guard.rect_dirty
+            && guard.last_cursor == Some(cursor)
+            && guard.last_btn_down == btn_down
+        {
+            return;
+        }
+        guard.last_cursor = Some(cursor);
+        guard.last_btn_down = btn_down;
+        guard.rect_dirty = false;
+        let Some(hwnd) = guard.hwnd else {
+            return;
+        };
+        (
+            hwnd,
+            guard.scale,
+            guard.rect,
+            guard.pointer_locked,
+            guard.ignoring,
+        )
+    };
+
+    if !win32_taskbar::is_window_visible(hwnd) {
+        return;
+    }
+    let Some(win_rect) = win32_taskbar::window_screen_rect(hwnd) else {
+        return;
+    };
     let should_ignore = win32_taskbar::should_ignore_popover_cursor(
         win_rect,
         scale,
@@ -203,15 +222,20 @@ fn sync_popover_hit_testing(app: &AppHandle) {
 fn show_popover(app: &AppHandle, focus_quick_input: bool) {
     if let Some(win) = app.get_webview_window("popover") {
         let state = app.state::<AppState>();
+        let scale = win.scale_factor().unwrap_or(1.0);
+        let hwnd = hwnd_of(&win);
         if let Ok(mut hit) = state.popover_hit.lock() {
             hit.visible = true;
+            hit.hwnd = hwnd;
+            hit.scale = scale;
             hit.pointer_locked = false;
             hit.ignoring = false;
+            hit.last_cursor = None;
+            hit.rect_dirty = true;
         }
         state.popover_hit_cv.notify_all();
         let _ = win.set_ignore_cursor_events(false);
-        let scale = win.scale_factor().unwrap_or(1.0);
-        if let Some(hwnd) = hwnd_of(&win) {
+        if let Some(hwnd) = hwnd {
             win32_taskbar::position_popover_above_tray(hwnd, scale, POPOVER_W, POPOVER_H);
         }
         let _ = win.show();
@@ -234,6 +258,8 @@ fn hide_popover_internal(app: &AppHandle) {
         hit.rect = None;
         hit.pointer_locked = false;
         hit.ignoring = false;
+        hit.last_cursor = None;
+        hit.rect_dirty = false;
     }
     state.popover_hit_cv.notify_all();
     if let Some(win) = app.get_webview_window("popover") {
@@ -499,6 +525,10 @@ fn ensure_wizard_window(app: &AppHandle) {
 }
 
 fn apply_taskbar_strip_visibility(app: &AppHandle, enabled: bool) {
+    apply_taskbar_strip_visibility_with_theme(app, enabled, win32_taskbar::is_taskbar_light());
+}
+
+fn apply_taskbar_strip_visibility_with_theme(app: &AppHandle, enabled: bool, light: bool) {
     if app.state::<AppState>().quitting.load(Ordering::SeqCst) {
         return;
     }
@@ -520,7 +550,6 @@ fn apply_taskbar_strip_visibility(app: &AppHandle, enabled: bool) {
         }
     }
 
-    let light = win32_taskbar::is_taskbar_light();
     if state.taskbar_light.swap(light, Ordering::SeqCst) != light {
         let _ = win.emit("taskbar-theme", light);
         refresh_tray_icon(app);
@@ -930,6 +959,7 @@ fn update_popover_hit_rect(
             bottom,
         });
         hit.pointer_locked = pointer_locked;
+        hit.rect_dirty = true;
     }
     sync_popover_hit_testing(&app);
 }
@@ -1296,9 +1326,14 @@ fn main() {
             unread_tray: AtomicBool::new(initial_unread),
             popover_hit: Mutex::new(PopoverHitState {
                 visible: false,
+                hwnd: None,
+                scale: 1.0,
                 rect: None,
                 pointer_locked: false,
                 ignoring: false,
+                last_cursor: None,
+                last_btn_down: false,
+                rect_dirty: false,
             }),
             popover_hit_cv: Condvar::new(),
             tray_strip_item: Mutex::new(None),
@@ -1389,11 +1424,11 @@ fn main() {
                 })
                 .build(app)?;
 
-            // 2. Popover blur-to-hide (WS_EX_NOACTIVATE taskbar strip never steals focus, so clicks work cleanly)
+            // 2. Popover blur-to-hide & DPI scale caching
             if let Some(pop) = app.get_webview_window("popover") {
                 let pop_app = handle.clone();
-                pop.on_window_event(move |ev| {
-                    if let WindowEvent::Focused(false) = ev {
+                pop.on_window_event(move |ev| match ev {
+                    WindowEvent::Focused(false) => {
                         let visible = pop_app
                             .get_webview_window("popover")
                             .and_then(|w| w.is_visible().ok())
@@ -1411,6 +1446,14 @@ fn main() {
                             hide_popover_internal(&pop_app);
                         }
                     }
+                    WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                        let state = pop_app.state::<AppState>();
+                        if let Ok(mut hit) = state.popover_hit.lock() {
+                            hit.scale = *scale_factor;
+                            hit.rect_dirty = true;
+                        };
+                    }
+                    _ => {}
                 });
             }
 
@@ -1453,7 +1496,7 @@ fn main() {
                 }
             }
 
-            // 6. Lightweight background taskbar geometry, Z-order & theme tracker
+            // 6. Lightweight background taskbar geometry, Z-order & theme tracker (registry read off UI thread)
             let track_app = handle.clone();
             std::thread::Builder::new()
                 .name("easytodo-taskbar-tracker".into())
@@ -1469,7 +1512,12 @@ fn main() {
                             .lock()
                             .map(|settings| settings.taskbar_strip_enabled)
                             .unwrap_or(false);
+                        let light = win32_taskbar::is_taskbar_light();
+                        let theme_changed = state.taskbar_light.load(Ordering::SeqCst) != light;
                         win32_taskbar::measure_xaml_taskbar(enabled);
+                        if !enabled && !theme_changed {
+                            continue;
+                        }
                         let app = track_app.clone();
                         if track_app
                             .run_on_main_thread(move || {
@@ -1482,7 +1530,7 @@ fn main() {
                                     .lock()
                                     .map(|settings| settings.taskbar_strip_enabled)
                                     .unwrap_or(false);
-                                apply_taskbar_strip_visibility(&app, enabled);
+                                apply_taskbar_strip_visibility_with_theme(&app, enabled, light);
                             })
                             .is_err()
                         {

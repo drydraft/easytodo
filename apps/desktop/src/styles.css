@@ -70,6 +70,7 @@
     --radius-md: 8px;
     --radius-card: 10px;
     --radius-lg: 11px;
+    --clip-radius-lg: 11px;
 
     @supports (corner-shape: squircle) {
       --radius-xs: 6px;
@@ -77,6 +78,7 @@
       --radius-md: 13px;
       --radius-card: 18px;
       --radius-lg: 20px;
+      --clip-radius-lg: 13px;
     }
 
     /* Strict Alignment Rails */
@@ -139,20 +141,20 @@
     --deck-shadow-expanded-light: 0 1.5px 4px rgba(15, 23, 21, 0.04), 0 1px 2px rgba(15, 23, 21, 0.03);
     --card-hover-shadow-light: 0 6px 16px rgba(15, 23, 21, 0.085), 0 1px 3px rgba(15, 23, 21, 0.05);
     --card-rim-light: inset 0 1px 0 rgba(255, 255, 255, 0.96), inset 0 -0.5px 0 rgba(255, 255, 255, 0.50), inset 0 0 0 0.8px rgba(255, 255, 255, 0.58);
-    --card-glass-bg-light: rgba(255, 255, 255, 0.58);
-    --card-glass-hover-light: rgba(255, 255, 255, 0.80);
-    --card-glass-selected-light: rgba(232, 248, 242, 0.78);
-    --card-sheen-grad-light: linear-gradient(155deg, rgba(255, 255, 255, 0.44), rgba(255, 255, 255, 0.05) 60%);
+    --card-glass-bg-light: rgba(255, 255, 255, 0.84);
+    --card-glass-hover-light: rgba(255, 255, 255, 0.94);
+    --card-glass-selected-light: rgba(235, 249, 243, 0.92);
+    --card-sheen-grad-light: linear-gradient(155deg, rgba(255, 255, 255, 0.52), rgba(255, 255, 255, 0.06) 60%);
     --stage-ambient-light:
       radial-gradient(ellipse 82% 58% at 14% 12%, rgba(16, 178, 118, 0.11), transparent 64%),
       radial-gradient(ellipse 75% 60% at 88% 86%, rgba(56, 189, 248, 0.085), transparent 62%),
       #F1F5F4;
     --glass-shell-light: var(--surface-canvas-light);
     --glass-chrome-light: var(--surface-chrome-light);
-    --glass-card-light: linear-gradient(155deg, rgba(255, 255, 255, 0.88) 0%, rgba(246, 250, 249, 0.80) 54%, rgba(255, 255, 255, 0.84) 100%);
-    --glass-card-hover-light: linear-gradient(155deg, rgba(255, 255, 255, 0.95) 0%, rgba(249, 252, 251, 0.88) 54%, rgba(255, 255, 255, 0.92) 100%);
-    --glass-overlay-light: rgba(255, 255, 255, 0.82);
-    --glass-sheet-light: rgba(252, 253, 253, 0.92);
+    --glass-card-light: linear-gradient(155deg, rgba(255, 255, 255, 0.96) 0%, rgba(248, 251, 250, 0.95) 54%, rgba(255, 255, 255, 0.97) 100%);
+    --glass-card-hover-light: linear-gradient(155deg, rgba(255, 255, 255, 0.99) 0%, rgba(250, 253, 252, 0.97) 54%, rgba(255, 255, 255, 0.99) 100%);
+    --glass-overlay-light: rgba(255, 255, 255, 0.97);
+    --glass-sheet-light: rgba(252, 253, 253, 0.985);
     --glass-done-light: transparent;
     --glass-shell-rim-light: inset 0 1px 0 rgba(255, 255, 255, 0.94);
     --checkbox-border-light: #8A9693;
@@ -223,20 +225,20 @@
     --deck-shadow-expanded-dark: 0 2px 6px rgba(0, 0, 0, 0.18), 0 1px 2px rgba(0, 0, 0, 0.14);
     --card-hover-shadow-dark: 0 6px 18px rgba(0, 0, 0, 0.34), 0 1px 3px rgba(0, 0, 0, 0.22);
     --card-rim-dark: inset 0 1px 0 rgba(255, 255, 255, 0.11), inset 0 0 0 0.6px rgba(255, 255, 255, 0.05);
-    --card-glass-bg-dark: rgba(34, 41, 44, 0.62);
-    --card-glass-hover-dark: rgba(42, 50, 54, 0.80);
-    --card-glass-selected-dark: rgba(22, 49, 41, 0.78);
-    --card-sheen-grad-dark: linear-gradient(155deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.01) 60%);
+    --card-glass-bg-dark: rgba(31, 38, 41, 0.86);
+    --card-glass-hover-dark: rgba(39, 47, 51, 0.94);
+    --card-glass-selected-dark: rgba(22, 49, 41, 0.92);
+    --card-sheen-grad-dark: linear-gradient(155deg, rgba(255, 255, 255, 0.065), rgba(255, 255, 255, 0.01) 60%);
     --stage-ambient-dark:
       radial-gradient(ellipse 82% 58% at 14% 12%, rgba(16, 178, 118, 0.14), transparent 64%),
       radial-gradient(ellipse 75% 60% at 88% 86%, rgba(56, 189, 248, 0.09), transparent 62%),
       #111516;
     --glass-shell-dark: var(--surface-canvas-dark);
     --glass-chrome-dark: var(--surface-chrome-dark);
-    --glass-card-dark: linear-gradient(155deg, rgba(34, 41, 44, 0.84) 0%, rgba(25, 31, 33, 0.78) 54%, rgba(30, 36, 39, 0.82) 100%);
-    --glass-card-hover-dark: linear-gradient(155deg, rgba(40, 48, 52, 0.90) 0%, rgba(30, 36, 39, 0.84) 54%, rgba(36, 43, 46, 0.88) 100%);
-    --glass-overlay-dark: rgba(26, 31, 33, 0.82);
-    --glass-sheet-dark: rgba(20, 24, 26, 0.90);
+    --glass-card-dark: linear-gradient(155deg, rgba(32, 39, 42, 0.96) 0%, rgba(24, 30, 32, 0.95) 54%, rgba(29, 35, 38, 0.96) 100%);
+    --glass-card-hover-dark: linear-gradient(155deg, rgba(38, 46, 50, 0.98) 0%, rgba(29, 35, 38, 0.97) 54%, rgba(34, 41, 44, 0.98) 100%);
+    --glass-overlay-dark: rgba(26, 31, 33, 0.97);
+    --glass-sheet-dark: rgba(19, 23, 25, 0.985);
     --glass-done-dark: transparent;
     --glass-shell-rim-dark: inset 0 1px 0 rgba(255, 255, 255, 0.09);
     --checkbox-border-dark: #5B6562;
@@ -679,6 +681,8 @@
     border-radius: 999px;
     background: var(--scrollbar-thumb);
     cursor: grab;
+    transform-origin: top center;
+    will-change: transform;
     transition:
       inline-size 140ms var(--ease),
       background-color 140ms var(--ease);
@@ -1123,15 +1127,50 @@
     position: relative;
     inline-size: 380px;
     max-block-size: 540px;
+    display: flex;
+    flex-direction: column;
+  }
+  .popover-shell-shadow {
+    position: absolute;
+    inset: 0;
+    border-radius: var(--radius-lg);
+    corner-shape: squircle;
+    box-shadow: var(--pop-shell-shadow);
+    pointer-events: none;
+    transform-origin: bottom center;
+    will-change: transform;
+  }
+  .popover-shell-surface {
+    position: relative;
+    z-index: 1;
+    inline-size: 100%;
+    max-block-size: 540px;
     background: var(--surface-canvas);
     border: 1px solid var(--border-window);
     border-radius: var(--radius-lg);
     corner-shape: squircle;
-    box-shadow: var(--pop-shell-shadow), var(--glass-shell-rim);
+    box-shadow: var(--glass-shell-rim);
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    transition: box-shadow 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .pop-top-chrome {
+    position: relative;
+    z-index: 25;
+    flex-shrink: 0;
+    will-change: transform;
+  }
+  .pop-top-chrome.is-stage-clipped::before {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    inset-block-start: 0;
+    block-size: 26px;
+    border-top: 1px solid var(--border-window);
+    border-radius: var(--clip-radius-lg) var(--clip-radius-lg) 0 0;
+    box-shadow: var(--glass-shell-rim);
+    pointer-events: none;
+    z-index: 40;
   }
 
   .pop-header {
@@ -1199,47 +1238,17 @@
   }
   .pop-tool-reveal {
     opacity: 0;
-    translate: 0 5px;
-    scale: 0.94;
     visibility: hidden;
     pointer-events: none;
+    will-change: transform, opacity;
     transition:
-      opacity 320ms cubic-bezier(0.22, 1, 0.36, 1),
-      translate 320ms cubic-bezier(0.22, 1, 0.36, 1),
-      scale 320ms cubic-bezier(0.22, 1, 0.36, 1),
-      visibility 320ms,
       background-color 120ms var(--ease),
       color 120ms var(--ease);
-    transition-timing-function:
-      linear(0, 0.059 7.1%, 0.186 14.3%, 0.331 21.4%, 0.470 28.6%, 0.591 35.7%, 0.692 42.9%, 0.774 50.0%, 0.838 57.1%, 0.887 64.3%, 0.924 71.4%, 0.952 78.6%, 0.973 85.7%, 0.989 92.9%, 1),
-      linear(0, 0.059 7.1%, 0.186 14.3%, 0.331 21.4%, 0.470 28.6%, 0.591 35.7%, 0.692 42.9%, 0.774 50.0%, 0.838 57.1%, 0.887 64.3%, 0.924 71.4%, 0.952 78.6%, 0.973 85.7%, 0.989 92.9%, 1),
-      linear(0, 0.059 7.1%, 0.186 14.3%, 0.331 21.4%, 0.470 28.6%, 0.591 35.7%, 0.692 42.9%, 0.774 50.0%, 0.838 57.1%, 0.887 64.3%, 0.924 71.4%, 0.952 78.6%, 0.973 85.7%, 0.989 92.9%, 1),
-      linear,
-      cubic-bezier(0.2, 0.8, 0.2, 1),
-      cubic-bezier(0.2, 0.8, 0.2, 1);
-    transition-behavior: allow-discrete;
   }
   .pop-tool-reveal.is-revealed {
     opacity: 1;
-    translate: 0 0;
-    scale: 1;
     visibility: visible;
     pointer-events: auto;
-    transition:
-      opacity 380ms cubic-bezier(0.22, 1, 0.36, 1),
-      translate 380ms cubic-bezier(0.22, 1, 0.36, 1),
-      scale 380ms cubic-bezier(0.22, 1, 0.36, 1),
-      visibility 0ms,
-      background-color 120ms var(--ease),
-      color 120ms var(--ease);
-    transition-timing-function:
-      linear(0, 0.071 7.1%, 0.216 14.3%, 0.375 21.4%, 0.520 28.6%, 0.642 35.7%, 0.740 42.9%, 0.815 50.0%, 0.871 57.1%, 0.913 64.3%, 0.944 71.4%, 0.966 78.6%, 0.981 85.7%, 0.992 92.9%, 1),
-      linear(0, 0.071 7.1%, 0.216 14.3%, 0.375 21.4%, 0.520 28.6%, 0.642 35.7%, 0.740 42.9%, 0.815 50.0%, 0.871 57.1%, 0.913 64.3%, 0.944 71.4%, 0.966 78.6%, 0.981 85.7%, 0.992 92.9%, 1),
-      linear(0, 0.071 7.1%, 0.216 14.3%, 0.375 21.4%, 0.520 28.6%, 0.642 35.7%, 0.740 42.9%, 0.815 50.0%, 0.871 57.1%, 0.913 64.3%, 0.944 71.4%, 0.966 78.6%, 0.981 85.7%, 0.992 92.9%, 1),
-      linear,
-      cubic-bezier(0.2, 0.8, 0.2, 1),
-      cubic-bezier(0.2, 0.8, 0.2, 1);
-    transition-behavior: allow-discrete;
   }
 
   /* Quick-Add Command Bar */
@@ -1300,24 +1309,30 @@
     }
   }
 
-  /* Composer-to-Card Morph Ghost (detaches from Quick-Add, rounds to frosted 18px squircle card & lands on Row 1) */
+  /* Pure-Compositor Composer-to-Card Flight Ghost (driven 100% by Rust FlightAnim via translate3d + scale + opacity) */
   .quick-flight-ghost {
     position: absolute;
     inset-block-start: 0;
     inset-inline-start: 0;
-    border: 1px solid var(--border-subtle);
-    border-radius: 0px;
+    transform-origin: top left;
+    background-color: var(--card-glass-bg);
+    background-image: var(--card-sheen-grad);
+    border: 1px solid var(--brand-soft-border);
+    border-radius: var(--radius-card);
     corner-shape: squircle;
+    box-shadow:
+      0 10px 24px rgba(8, 14, 12, 0.16),
+      0 0 0 1px var(--brand-soft),
+      var(--card-rim);
     pointer-events: none;
     z-index: 45;
     overflow: hidden;
-    contain: layout style;
+    contain: layout style paint;
     will-change: transform, opacity;
     display: flex;
     align-items: center;
   }
-  .quick-flight-ghost::before {
-    content: "";
+  .qfg-accent {
     position: absolute;
     inset-inline-start: 0.5px;
     inset-block: 10px;
@@ -1325,29 +1340,27 @@
     border-radius: 999px;
     background: var(--brand);
     opacity: 0;
-    animation: qfg-fade-in 180ms 40ms cubic-bezier(0.22, 0.72, 0.30, 1) forwards;
+    will-change: opacity;
   }
   .qfg-row {
     inline-size: 100%;
     block-size: 100%;
     display: flex;
     align-items: center;
-    padding: 0 11px 0 14px;
+    padding: 0 11px 0 10px;
     gap: 8px;
-    animation: qfg-row-pad 300ms cubic-bezier(0.22, 0.72, 0.30, 1) forwards;
   }
   .qfg-leading {
     position: relative;
-    inline-size: 22px;
+    inline-size: 20px;
     block-size: 20px;
     display: inline-flex;
     align-items: center;
     justify-content: flex-start;
     flex-shrink: 0;
-    animation: qfg-leading-width 280ms 20ms cubic-bezier(0.22, 0.72, 0.30, 1) forwards;
   }
   .qfg-leading.has-grip {
-    animation: qfg-leading-grip-width 280ms 20ms cubic-bezier(0.22, 0.72, 0.30, 1) forwards;
+    inline-size: 36px;
   }
   .qfg-plus {
     position: absolute;
@@ -1357,15 +1370,14 @@
     display: inline-grid;
     place-items: center;
     color: var(--brand);
-    animation: qfg-plus-out 130ms cubic-bezier(0.22, 0.72, 0.30, 1) forwards;
+    will-change: transform, opacity;
   }
   .qfg-card-icons {
     display: inline-flex;
     align-items: center;
     gap: 8px;
     opacity: 0;
-    scale: 0.85;
-    animation: qfg-icons-in 190ms 40ms cubic-bezier(0.22, 0.72, 0.30, 1) forwards;
+    will-change: transform, opacity;
   }
   .qfg-grip {
     inline-size: 16px;
@@ -1389,13 +1401,12 @@
   .qfg-title {
     flex: 1;
     min-inline-size: 0;
-    font-size: 13px;
+    font-size: 12.5px;
     font-weight: 500;
     color: var(--text-primary);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    animation: qfg-title-size 260ms 20ms cubic-bezier(0.22, 0.72, 0.30, 1) forwards;
   }
   .qfg-proj {
     font-size: 11px;
@@ -1406,66 +1417,7 @@
     white-space: nowrap;
     flex-shrink: 0;
     opacity: 0;
-    translate: 6px 0;
-    animation: qfg-fade-in 190ms 40ms cubic-bezier(0.22, 0.72, 0.30, 1) forwards;
-  }
-  @keyframes qfg-row-pad {
-    0% {
-      padding: 0 14px;
-    }
-    100% {
-      padding: 0 11px 0 10px;
-    }
-  }
-  @keyframes qfg-leading-width {
-    0% {
-      inline-size: 22px;
-    }
-    100% {
-      inline-size: 15px;
-    }
-  }
-  @keyframes qfg-leading-grip-width {
-    0% {
-      inline-size: 22px;
-    }
-    100% {
-      inline-size: 34px;
-    }
-  }
-  @keyframes qfg-plus-out {
-    0% {
-      opacity: 1;
-      transform: scale(1) rotate(0deg);
-    }
-    100% {
-      opacity: 0;
-      transform: scale(0.55) rotate(90deg);
-    }
-  }
-  @keyframes qfg-icons-in {
-    0% {
-      opacity: 0;
-      scale: 0.82;
-    }
-    100% {
-      opacity: 1;
-      scale: 1;
-    }
-  }
-  @keyframes qfg-title-size {
-    0% {
-      font-size: 13px;
-    }
-    100% {
-      font-size: 12.5px;
-    }
-  }
-  @keyframes qfg-fade-in {
-    100% {
-      opacity: 1;
-      translate: 0 0;
-    }
+    will-change: transform, opacity;
   }
   .quick-suggest {
     position: absolute;
@@ -1473,7 +1425,6 @@
     inset-block-start: calc(100% + 4px);
     z-index: 30;
     background: var(--glass-overlay);
-    backdrop-filter: var(--glass-blur-overlay);
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-md);
     corner-shape: squircle;
@@ -1725,36 +1676,27 @@
     cursor: grabbing !important;
   }
 
-  /* Adaptive Body Stage (Session-locked height; keep contain/transform/backdrop off so fixed drop marker aligns 1:1) */
+  /* Adaptive Body Stage (Driven 100% by Rust DeckEngine on GPU compositor — ZERO block-size transition thrash!) */
   .popover-body-stage {
     position: relative;
     flex: 0 0 auto;
     overflow: hidden;
-    transition: block-size 400ms cubic-bezier(0.22, 1, 0.36, 1);
-    transition-timing-function: linear(0, 0.071 7.1%, 0.216 14.3%, 0.375 21.4%, 0.520 28.6%, 0.642 35.7%, 0.740 42.9%, 0.815 50.0%, 0.871 57.1%, 0.913 64.3%, 0.944 71.4%, 0.966 78.6%, 0.981 85.7%, 0.992 92.9%, 1);
   }
-  .popover-body-stage::before {
-    content: "";
+  .pop-stage-ambient {
     position: absolute;
     inset: 0;
     pointer-events: none;
     z-index: 0;
     background: var(--stage-ambient);
     opacity: 0;
-    transition: opacity 400ms cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: opacity;
   }
-  .popover-shell.is-expanded .popover-body-stage::before {
-    opacity: 1;
-  }
-  .popover-body-stage.is-compact {
-    transition: block-size 340ms cubic-bezier(0.22, 1, 0.36, 1);
-    transition-timing-function: linear(0, 0.059 7.1%, 0.186 14.3%, 0.331 21.4%, 0.470 28.6%, 0.591 35.7%, 0.692 42.9%, 0.774 50.0%, 0.838 57.1%, 0.887 64.3%, 0.924 71.4%, 0.952 78.6%, 0.973 85.7%, 0.989 92.9%, 1);
-  }
-  .popover-body-stage.is-quick-creating {
-    transition: block-size 240ms cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  .popover-body-stage.is-compact::before {
-    transition: opacity 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  .pop-body-motion {
+    position: relative;
+    z-index: 1;
+    inline-size: 100%;
+    block-size: 100%;
+    will-change: transform;
   }
 
   /* Main Scroll List & Downward-Tucked Compact Deck with Cursor-Wave Expand */
@@ -1828,14 +1770,7 @@
     position: relative;
     scroll-margin-block: 14px;
     transform-origin: top center;
-    transform: translate3d(0, 0, 0) scale(1);
     opacity: 1;
-    transition:
-      transform 340ms cubic-bezier(0.22, 1, 0.36, 1),
-      opacity 320ms cubic-bezier(0.22, 1, 0.36, 1);
-    transition-timing-function:
-      linear(0, 0.071 7.1%, 0.216 14.3%, 0.375 21.4%, 0.520 28.6%, 0.642 35.7%, 0.740 42.9%, 0.815 50.0%, 0.871 57.1%, 0.913 64.3%, 0.944 71.4%, 0.966 78.6%, 0.981 85.7%, 0.992 92.9%, 1),
-      linear(0, 0.071 7.1%, 0.216 14.3%, 0.375 21.4%, 0.520 28.6%, 0.642 35.7%, 0.740 42.9%, 0.815 50.0%, 0.871 57.1%, 0.913 64.3%, 0.944 71.4%, 0.966 78.6%, 0.981 85.7%, 0.992 92.9%, 1);
   }
   .todo-card-slot.is-entering-flight {
     z-index: 65 !important;
@@ -1858,12 +1793,11 @@
   /* Promote compositor layers strictly during active motion to keep idle GPU memory minimal */
   .todo-deck.is-staggering > .todo-card-slot,
   .todo-deck.is-peeking > .todo-card-slot,
-  .todo-card-slot.is-dragging {
+  .todo-card-slot.is-dragging,
+  .todo-card-slot.is-settling {
     will-change: transform, opacity;
   }
   .todo-card-slot.is-dragging {
-    transform: translate3d(0, var(--drag-y, 0px), 0) !important;
-    transition: none !important;
     pointer-events: none;
   }
   .todo-card-slot.is-settling {
@@ -1872,48 +1806,12 @@
   .popover-shell:not(.is-transitioning):not(.is-reordering) .todo-deck.is-expanded > .todo-card-slot:hover {
     z-index: 50;
   }
-  .todo-deck.is-stacked > .todo-card-slot {
-    transform: translate3d(0, var(--stack-y, 0px), 0) scale(var(--stack-scale, 1));
-    opacity: var(--stack-opacity, 1);
-  }
-  .todo-deck.is-stacked:not(.is-peeking) > .todo-card-slot {
-    transition:
-      transform 300ms cubic-bezier(0.22, 1, 0.36, 1),
-      opacity 300ms cubic-bezier(0.22, 1, 0.36, 1);
-    transition-timing-function:
-      linear(0, 0.059 7.1%, 0.186 14.3%, 0.331 21.4%, 0.470 28.6%, 0.591 35.7%, 0.692 42.9%, 0.774 50.0%, 0.838 57.1%, 0.887 64.3%, 0.924 71.4%, 0.952 78.6%, 0.973 85.7%, 0.989 92.9%, 1),
-      linear(0, 0.059 7.1%, 0.186 14.3%, 0.331 21.4%, 0.470 28.6%, 0.591 35.7%, 0.692 42.9%, 0.774 50.0%, 0.838 57.1%, 0.887 64.3%, 0.924 71.4%, 0.952 78.6%, 0.973 85.7%, 0.989 92.9%, 1);
-  }
-  .todo-deck.is-peeking > .todo-card-slot {
-    transition:
-      transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
-      opacity 180ms var(--ease);
-    transition-timing-function:
-      linear(0, 0.071 7.1%, 0.216 14.3%, 0.375 21.4%, 0.520 28.6%, 0.642 35.7%, 0.740 42.9%, 0.815 50.0%, 0.871 57.1%, 0.913 64.3%, 0.944 71.4%, 0.966 78.6%, 0.981 85.7%, 0.992 92.9%, 1),
-      cubic-bezier(0.2, 0.8, 0.2, 1);
-  }
-  .todo-deck.is-stacked:not(.is-peeking) > .todo-card-slot.is-stack-overflow {
-    transition-duration: 300ms, 170ms;
-    transition-timing-function:
-      linear(0, 0.059 7.1%, 0.186 14.3%, 0.331 21.4%, 0.470 28.6%, 0.591 35.7%, 0.692 42.9%, 0.774 50.0%, 0.838 57.1%, 0.887 64.3%, 0.924 71.4%, 0.952 78.6%, 0.973 85.7%, 0.989 92.9%, 1),
-      cubic-bezier(0.2, 0.8, 0.2, 1);
-  }
   .todo-deck.is-stacked > .todo-card-slot.is-stack-overflow {
     pointer-events: none;
   }
 
-  /* Pointer-origin radial wave on expand and smooth bottom-up fan tuck on collapse */
-  .todo-deck.is-staggering.is-expanded > .todo-card-slot,
-  .todo-deck.is-staggering.is-stacked:not(.is-peeking) > .todo-card-slot {
-    transition-delay: var(--wave-slot-delay, 0ms);
-  }
-  .todo-deck.is-staggering.is-expanded > .todo-card-slot:not([data-rank="0"]) .todo-row {
-    transition: opacity 210ms cubic-bezier(0.22, 1, 0.36, 1);
-    transition-delay: var(--wave-row-delay, 0ms);
-  }
-
-  /* Card Surface: crisp solid stacked card -> smoothly transitions to translucent frosted glass on expand.
-     Skip interpolating backdrop-filter radius/box-shadow so collapse stays locked on compositor frames. */
+  /* Card Surface: crisp layered frosted sheen WITHOUT per-card backdrop-filter GPU readback passes.
+     Rust ProxEngine writes GPU transforms directly onto `.todo-item` with zero CSS custom property cascade. */
   .todo-item {
     position: relative;
     border-radius: var(--radius-card);
@@ -1923,37 +1821,14 @@
     border: 1px solid var(--border-card);
     box-shadow: var(--deck-shadow-expanded), var(--card-rim);
     contain: style;
-    translate: 0px 0px;
-    scale: 1;
     transition:
-      translate 220ms cubic-bezier(0.22, 1, 0.36, 1),
-      scale 220ms cubic-bezier(0.22, 1, 0.36, 1),
-      border-color 220ms cubic-bezier(0.22, 1, 0.36, 1),
-      background-color 260ms cubic-bezier(0.22, 1, 0.36, 1);
+      border-color 160ms var(--ease),
+      background-color 180ms var(--ease);
   }
   .popover-shell.is-expanded .todo-deck.is-expanded .todo-item {
     background-color: var(--card-glass-bg);
     background-image: var(--card-sheen-grad);
-    backdrop-filter: var(--glass-blur-card);
     box-shadow: 0 2px 10px rgba(15, 23, 21, 0.045), var(--card-rim);
-  }
-  .popover-shell.is-expanded:not(.is-transitioning):not(.is-reordering)
-    .todo-deck.is-expanded
-    > .todo-card-slot:not(.is-kb-grabbed):not(:has(.is-editing, .is-completing, .is-undoing, .is-deleting))
-    .todo-item {
-    translate: 0px var(--prox-y, 0px);
-    scale: var(--prox-scale, 1);
-    transition:
-      border-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
-      background-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
-      box-shadow 180ms var(--ease);
-  }
-  .todo-deck.is-stacked .todo-item {
-    transition:
-      translate 200ms cubic-bezier(0.22, 1, 0.36, 1),
-      scale 200ms cubic-bezier(0.22, 1, 0.36, 1),
-      border-color 180ms var(--ease),
-      background-color 150ms var(--ease);
   }
   .todo-deck.is-stacked > .todo-card-slot[data-rank="0"] .todo-item {
     background-color: var(--surface-card);
@@ -1973,27 +1848,19 @@
     border-color: var(--border-card-back);
     box-shadow: var(--deck-shadow-expanded);
   }
-  .todo-deck.is-stacked > .todo-card-slot:not([data-rank="0"]) .todo-row {
-    opacity: 0;
-    transition: opacity 130ms var(--ease);
-    transition-delay: 0ms;
-  }
 
-  /* Restrained tactile hover & 120fps proximity breathing (paused during deck flight & drag) */
+  /* Restrained tactile hover (Rust ProxEngine drives 240fps transform directly without CSS var cascade) */
   .popover-shell:not(.is-transitioning):not(.is-reordering)
     .todo-deck.is-expanded
     .todo-item:hover:not(.is-completing):not(.is-undoing):not(.is-deleting):not(.is-editing) {
     border-color: var(--brand-soft-border);
     background-color: var(--card-glass-hover);
     box-shadow: var(--card-hover-shadow), var(--card-rim);
-    translate: 0px var(--prox-y, -0.8px);
-    scale: var(--prox-scale, 1.003);
   }
   .popover-shell:not(.is-transitioning):not(.is-reordering)
     .todo-deck.is-expanded
     .todo-item:active:not(.is-completing):not(.is-undoing):not(.is-deleting):not(.is-editing):not(:has(button:active, input:active, label:active)) {
-    translate: 0px var(--prox-y, 0px);
-    scale: calc(var(--prox-scale, 1) * 0.994);
+    scale: 0.994;
   }
 
   /* Lifted dragged & keyboard-grabbed card elevation (full opacity, subtle scale, zero rotation) */
@@ -2080,7 +1947,6 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    transition: opacity 380ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   /* Dedicated Drag Handle (scoped touch-action: none + -webkit-user-select: none) */
@@ -2187,8 +2053,6 @@
   }
   .todo-item:is(.is-completing, .is-undoing, .is-deleting) .todo-gray-veil {
     visibility: visible;
-    backdrop-filter: blur(0.6px);
-    -webkit-backdrop-filter: blur(0.6px);
   }
   .todo-gray-veil:is([data-tone="delete"], [data-tone="restore-delete"]) {
     background: var(--veil-delete-bg);
@@ -2201,6 +2065,7 @@
     transform-origin: center center;
     display: inline-grid;
     place-items: center;
+    will-change: transform;
   }
   .todo-big-check {
     position: absolute;
@@ -2221,7 +2086,6 @@
     stroke-width: 2.6;
     stroke-linecap: round;
     stroke-linejoin: round;
-    filter: drop-shadow(0 0 6px var(--err-glow));
   }
   .todo-gray-veil:is([data-tone="delete"], [data-tone="restore-delete"]) .todo-delete-mark {
     display: block;
@@ -2232,11 +2096,9 @@
     stroke-width: 3.2;
     stroke-linecap: round;
     stroke-linejoin: round;
-    filter: drop-shadow(0 0 6px var(--brand-glow));
   }
   .todo-gray-veil[data-tone="undo"] .todo-big-check-path {
     stroke: var(--warn-text);
-    filter: drop-shadow(0 0 6px var(--amber-glow));
   }
   .todo-ink-spark {
     position: absolute;
@@ -2357,7 +2219,6 @@
   }
   .inline-card {
     background: var(--glass-card);
-    backdrop-filter: var(--glass-blur-card);
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-md);
     corner-shape: squircle;
@@ -2474,7 +2335,6 @@
     border-radius: var(--radius-md);
     corner-shape: squircle;
     background: var(--glass-overlay);
-    backdrop-filter: var(--glass-blur-overlay);
     border: 1px solid var(--border-strong);
     box-shadow: 0 6px 18px rgba(8, 14, 12, 0.14), var(--control-shadow), var(--card-rim);
     display: flex;
@@ -2543,32 +2403,17 @@
     min-inline-size: 0;
   }
 
-  /* Today Done Section (synchronized 0ms-delay iOS spring reveal/collapse with deck & header tools) */
+  /* Today Done Section (Driven 100% by Rust DeckEngine spring in lockstep with shell/deck) */
   .today-done-section {
     padding-bottom: 10px;
     opacity: 1;
-    translate: 0 0;
     visibility: visible;
-    transition:
-      opacity 380ms cubic-bezier(0.22, 1, 0.36, 1),
-      translate 380ms cubic-bezier(0.22, 1, 0.36, 1),
-      visibility 380ms;
-    transition-timing-function:
-      linear(0, 0.071 7.1%, 0.216 14.3%, 0.375 21.4%, 0.520 28.6%, 0.642 35.7%, 0.740 42.9%, 0.815 50.0%, 0.871 57.1%, 0.913 64.3%, 0.944 71.4%, 0.966 78.6%, 0.981 85.7%, 0.992 92.9%, 1),
-      linear(0, 0.071 7.1%, 0.216 14.3%, 0.375 21.4%, 0.520 28.6%, 0.642 35.7%, 0.740 42.9%, 0.815 50.0%, 0.871 57.1%, 0.913 64.3%, 0.944 71.4%, 0.966 78.6%, 0.981 85.7%, 0.992 92.9%, 1),
-      linear;
-    transition-behavior: allow-discrete;
+    will-change: transform, opacity;
   }
   .today-done-section.is-compact-hidden {
     opacity: 0;
-    translate: 0 6px;
     visibility: hidden;
     pointer-events: none;
-    transition:
-      opacity 260ms cubic-bezier(0.22, 1, 0.36, 1),
-      translate 280ms cubic-bezier(0.22, 1, 0.36, 1),
-      visibility 260ms;
-    transition-behavior: allow-discrete;
   }
   .section-head {
     padding: 12px var(--rail-pop) 5px;
@@ -2739,35 +2584,15 @@
     display: flex;
     flex-direction: column;
     background: var(--glass-sheet);
-    backdrop-filter: var(--glass-blur-overlay);
-    translate: 0 100%;
+    transform: translate3d(0, 100%, 0);
     opacity: 0;
     visibility: hidden;
     pointer-events: none;
-    transition:
-      translate 300ms cubic-bezier(0.22, 1, 0.36, 1),
-      opacity 220ms var(--ease),
-      visibility 300ms;
-    transition-timing-function:
-      linear(0, 0.059 7.1%, 0.186 14.3%, 0.331 21.4%, 0.470 28.6%, 0.591 35.7%, 0.692 42.9%, 0.774 50.0%, 0.838 57.1%, 0.887 64.3%, 0.924 71.4%, 0.952 78.6%, 0.973 85.7%, 0.989 92.9%, 1),
-      cubic-bezier(0.2, 0.8, 0.2, 1),
-      linear;
-    transition-behavior: allow-discrete;
+    will-change: transform, opacity;
   }
   .history-sheet.is-open {
-    translate: 0 0;
-    opacity: 1;
     visibility: visible;
     pointer-events: auto;
-    transition:
-      translate 380ms cubic-bezier(0.22, 1, 0.36, 1),
-      opacity 260ms var(--ease),
-      visibility 380ms;
-    transition-timing-function:
-      linear(0, 0.071 7.1%, 0.216 14.3%, 0.375 21.4%, 0.520 28.6%, 0.642 35.7%, 0.740 42.9%, 0.815 50.0%, 0.871 57.1%, 0.913 64.3%, 0.944 71.4%, 0.966 78.6%, 0.981 85.7%, 0.992 92.9%, 1),
-      cubic-bezier(0.2, 0.8, 0.2, 1),
-      linear;
-    transition-behavior: allow-discrete;
   }
   .history-tools {
     padding: 8px var(--rail-pop);
@@ -2821,7 +2646,7 @@
   }
 
   /* Under Windows reduced-motion (often toggled off globally via SPI_GETCLIENTAREAANIMATION),
-     keep active user-triggered deck/sheet curves composed & smooth while removing spring overshoot. */
+     Rust animation engines handle critically-damped low-amplitude motion cleanly; CSS only softens non-Rust transitions. */
   @media (prefers-reduced-motion: reduce) {
     .empty-hero, .pop-undo-bar, .filter-bar-row, .filter-tab {
       transition-property: opacity, color;
@@ -2830,7 +2655,7 @@
     .quick-add.is-morph-reset .quick-add-input,
     .quick-add.is-morph-reset .quick-add-scope,
     .quick-add.is-morph-reset .quick-add-submit {
-      animation: quick-composer-refresh-reduced 260ms cubic-bezier(0.28, 0.92, 0.32, 1) both;
+      animation: quick-composer-refresh-reduced 220ms cubic-bezier(0.28, 0.92, 0.32, 1) both;
     }
     @keyframes quick-composer-refresh-reduced {
       0%, 22% {
@@ -2839,28 +2664,6 @@
       100% {
         opacity: 1;
       }
-    }
-    .quick-flight-ghost .qfg-plus {
-      animation: qfg-plus-out-reduced 120ms cubic-bezier(0.28, 0.92, 0.32, 1) forwards;
-    }
-    @keyframes qfg-plus-out-reduced {
-      from {
-        opacity: 1;
-      }
-      to {
-        opacity: 0;
-      }
-    }
-    .quick-flight-ghost .qfg-row {
-      animation-duration: 280ms;
-    }
-    .quick-flight-ghost .qfg-card-icons {
-      scale: 1;
-      animation-duration: 180ms;
-      animation-delay: 35ms;
-    }
-    .popover-body-stage.is-quick-creating {
-      transition-duration: 210ms;
     }
     .quick-add::after {
       display: none;
@@ -2877,35 +2680,6 @@
     }
     .todo-item.is-editing .inline-editor {
       transition-duration: 160ms, 0ms;
-    }
-    .popover-body-stage {
-      transition-duration: 380ms;
-    }
-    .popover-body-stage.is-compact {
-      transition-duration: 320ms;
-    }
-    .todo-card-slot {
-      transition-duration: 340ms, 320ms;
-      transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1), cubic-bezier(0.22, 1, 0.36, 1);
-    }
-    .todo-deck.is-stacked:not(.is-peeking) > .todo-card-slot {
-      transition-duration: 300ms, 300ms;
-      transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1), cubic-bezier(0.22, 1, 0.36, 1);
-    }
-    .pop-tool-reveal {
-      transition-duration: 320ms, 320ms, 320ms, 320ms, 120ms, 120ms;
-    }
-    .pop-tool-reveal.is-revealed {
-      transition-duration: 380ms, 380ms, 380ms, 0ms, 120ms, 120ms;
-    }
-    .today-done-section {
-      transition-duration: 380ms, 380ms, 380ms;
-    }
-    .today-done-section.is-compact-hidden {
-      transition-duration: 260ms, 280ms, 260ms;
-    }
-    .todo-item {
-      transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
     }
   }
 
@@ -3233,7 +3007,6 @@
     position: relative;
     inline-size: 100%;
     background: var(--glass-card);
-    backdrop-filter: var(--glass-blur-overlay);
     border: 1px solid var(--border-window);
     border-radius: var(--radius-card);
     corner-shape: squircle;
@@ -3869,7 +3642,6 @@
     corner-shape: squircle;
     overflow: hidden;
     background: var(--glass-card);
-    backdrop-filter: var(--glass-blur-card);
     box-shadow: var(--card-rim);
   }
   .client-item {

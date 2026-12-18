@@ -1,12 +1,13 @@
 {
   "name": "easytodo-desktop",
   "private": true,
-  "version": "1.0.9",
+  "version": "1.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "test": "node --test tests/*.test.mjs",
-    "build": "tsc && vite build",
+    "build:wasm": "node ../../scripts/build-anim-wasm.mjs",
+    "dev": "pnpm run build:wasm && vite",
+    "test": "pnpm run build:wasm && node --test tests/*.test.mjs",
+    "build": "pnpm run build:wasm && tsc && vite build",
     "preview": "vite preview",
     "tauri": "tauri"
   },

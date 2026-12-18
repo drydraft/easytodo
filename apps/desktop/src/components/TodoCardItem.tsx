@@ -2,18 +2,20 @@ import React, { useEffect, useLayoutEffect, useRef } from 'react';
 import { IconGrip, IconNote, IconPin, IconTrash } from './Icons';
 import type { Todo } from '../types';
 import { playTodoCardChoreography } from '../utils/halftoneWave';
-import { getStackedSlotGeometry } from '../views/popoverLayout';
 
 const BIG_CHECK_PATH = 'M 4.5 15.2 L 15.2 24.8 Q 24.6 14.2 37.5 4.4';
+
+export interface CardDomRefs {
+  slotEl: HTMLDivElement;
+  cardEl: HTMLDivElement | null;
+  rowEl: HTMLDivElement | null;
+}
 
 interface TodoCardItemProps {
   todo: Todo;
   index: number;
   totalCount: number;
   isDeckStacked: boolean;
-  isDeckPeeking: boolean;
-  waveSlotDelayMs?: number;
-  waveRowDelayMs?: number;
   isEditing: boolean;
   isFocused: boolean;
   isSelected: boolean;
@@ -25,13 +27,12 @@ interface TodoCardItemProps {
   isKeyboardGrabbed: boolean;
   canReorder: boolean;
   showProjectChip: boolean;
-  useSiblingFallback: boolean;
   editTitle: string;
   editNote: string;
   editProject: string;
   knownProjects: { name: string; openCount: number }[];
   editTitleRef: React.RefObject<HTMLInputElement | null>;
-  registerSlotEl: (id: string, el: HTMLDivElement | null) => void;
+  registerSlotEl: (id: string, refs: CardDomRefs | null) => void;
   onEditTitleChange: (v: string) => void;
   onEditNoteChange: (v: string) => void;
   onEditProjectChange: (v: string) => void;
@@ -62,14 +63,11 @@ function isImeComposing(e: React.KeyboardEvent): boolean {
   return e.nativeEvent.isComposing || e.keyCode === 229;
 }
 
-export function TodoCardItem({
+export const TodoCardItem = React.memo(function TodoCardItem({
   todo,
   index,
   totalCount,
   isDeckStacked,
-  isDeckPeeking,
-  waveSlotDelayMs,
-  waveRowDelayMs,
   isEditing,
   isFocused,
   isSelected,
@@ -81,7 +79,6 @@ export function TodoCardItem({
   isKeyboardGrabbed,
   canReorder,
   showProjectChip,
-  useSiblingFallback,
   editTitle,
   editNote,
   editProject,
@@ -105,7 +102,9 @@ export function TodoCardItem({
   onDragHandleKeyDown,
   onDragHandleBlur,
 }: TodoCardItemProps) {
+  const slotRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
+  const rowRef = useRef<HTMLDivElement>(null);
   const surfaceRef = useRef<HTMLDivElement>(null);
   const veilRef = useRef<HTMLDivElement>(null);
   const checkStageRef = useRef<HTMLDivElement>(null);
@@ -121,10 +120,28 @@ export function TodoCardItem({
   onDeleteDoneRef.current = onDeleteAnimDone;
   const todoRef = useRef(todo);
   todoRef.current = todo;
+
   const isUndoing = undoKind !== undefined;
   const undoDirection = undoKind === 'delete' ? 'restore-delete' : 'undo';
+  const isBusy = isCompleting || isUndoing || isDeleting;
+  const isTopCard = index === 0;
 
-  // Trigger 3-act Complete Choreography (light gray veil -> self-drawing emerald checkmark -> 6px halftone L->R dissolve)
+  // Register slot + card + row refs once so Rust Deck / Proximity / FLIP engines
+  // write GPU compositor transforms directly with zero CSS variable cascade.
+  useLayoutEffect(() => {
+    const slotEl = slotRef.current;
+    if (!slotEl) return;
+    registerSlotEl(todo.id, {
+      slotEl,
+      cardEl: cardRef.current,
+      rowEl: rowRef.current,
+    });
+    return () => {
+      registerSlotEl(todo.id, null);
+    };
+  }, [todo.id, registerSlotEl]);
+
+  // Trigger Rust-driven Complete Choreography
   useEffect(() => {
     if (!isCompleting) return;
     const cardEl = cardRef.current;
@@ -138,7 +155,7 @@ export function TodoCardItem({
       onCompleteDoneRef.current(todoRef.current);
       return;
     }
-    const cancel = playTodoCardChoreography({
+    return playTodoCardChoreography({
       cardEl,
       surfaceEl,
       veilEl,
@@ -149,10 +166,9 @@ export function TodoCardItem({
       direction: 'complete',
       onDone: () => onCompleteDoneRef.current(todoRef.current),
     });
-    return cancel;
   }, [isCompleting]);
 
-  // Start the appropriate reveal before the restored card's first paint.
+  // Trigger Rust-driven Undo / Restore-Delete Choreography before first paint
   useLayoutEffect(() => {
     if (!isUndoing) return;
     const cardEl = cardRef.current;
@@ -166,7 +182,7 @@ export function TodoCardItem({
       onUndoDoneRef.current(todoRef.current.id);
       return;
     }
-    const cancel = playTodoCardChoreography({
+    return playTodoCardChoreography({
       cardEl,
       surfaceEl,
       veilEl,
@@ -177,10 +193,9 @@ export function TodoCardItem({
       direction: undoDirection,
       onDone: () => onUndoDoneRef.current(todoRef.current.id),
     });
-    return cancel;
   }, [isUndoing, undoDirection]);
 
-  // Trigger Crimson Delete Choreography (crimson veil + crisp shrink pulse -> 6px crimson halftone R->L wave)
+  // Trigger Rust-driven Crimson Delete Choreography
   useEffect(() => {
     if (!isDeleting) return;
     const cardEl = cardRef.current;
@@ -194,7 +209,7 @@ export function TodoCardItem({
       onDeleteDoneRef.current(todoRef.current);
       return;
     }
-    const cancel = playTodoCardChoreography({
+    return playTodoCardChoreography({
       cardEl,
       surfaceEl,
       veilEl,
@@ -205,34 +220,10 @@ export function TodoCardItem({
       direction: 'delete',
       onDone: () => onDeleteDoneRef.current(todoRef.current),
     });
-    return cancel;
   }, [isDeleting]);
-
-  const isBusy = isCompleting || isUndoing || isDeleting;
-  const isTopCard = index === 0;
-
-  // Downward-tucked notification stack (Card 0 stays top-front; Card 1/2 fan gently downward on peek)
-  const { translateY: stackTranslateY, scale: stackScale, opacity: stackOpacity } =
-    getStackedSlotGeometry(index, isDeckPeeking);
 
   const slotStyle: React.CSSProperties = {
     zIndex: isDragging ? 80 : isKeyboardGrabbed ? 70 : Math.max(1, totalCount - index),
-    ['--stack-y' as string]: `${stackTranslateY}px`,
-    ['--stack-scale' as string]: stackScale,
-    ['--stack-opacity' as string]: stackOpacity,
-    ...(waveSlotDelayMs !== undefined
-      ? { ['--wave-slot-delay' as string]: `${waveSlotDelayMs}ms` }
-      : {}),
-    ...(waveRowDelayMs !== undefined
-      ? { ['--wave-row-delay' as string]: `${waveRowDelayMs}ms` }
-      : {}),
-    ...(useSiblingFallback
-      ? {
-          ['--sibling-index' as string]: Math.min(index, 6) + 1,
-          ['--sibling-rev-index' as string]:
-            Math.min(Math.max(0, Math.min(totalCount, 7) - 1 - index), 5) + 1,
-        }
-      : {}),
   };
 
   const handleCardBodyClick = () => {
@@ -241,13 +232,12 @@ export function TodoCardItem({
       onExpandDeck();
       return;
     }
-    // Clicking an already-expanded editing card's title row saves & smoothly collapses details
     onStartEdit(todo);
   };
 
   return (
     <div
-      ref={(el) => registerSlotEl(todo.id, el)}
+      ref={slotRef}
       className={`todo-card-slot ${index >= 3 ? 'is-stack-overflow' : ''} ${
         isDragging ? 'is-dragging' : ''
       } ${isKeyboardGrabbed ? 'is-kb-grabbed' : ''}`}
@@ -273,7 +263,7 @@ export function TodoCardItem({
         }}
       >
         <div ref={surfaceRef} className="todo-wipe-surface">
-          <div className="todo-row">
+          <div ref={rowRef} className="todo-row">
             {canReorder && (
               <button
                 className={`drag-handle ${isKeyboardGrabbed ? 'is-grabbed' : ''}`}
@@ -310,11 +300,7 @@ export function TodoCardItem({
 
             <div
               className="todo-main"
-              title={
-                isEditing
-                  ? '再次点击保存并收起详情'
-                  : '点击展开编辑与备注'
-              }
+              title={isEditing ? '再次点击保存并收起详情' : '点击展开编辑与备注'}
               onClick={(e) => {
                 e.stopPropagation();
                 handleCardBodyClick();
@@ -457,26 +443,28 @@ export function TodoCardItem({
             </div>
           </div>
 
-          <div
-            ref={veilRef}
-            className="todo-gray-veil"
-            data-tone={isDeleting ? 'delete' : isUndoing ? undoDirection : 'complete'}
-            aria-hidden="true"
-          >
-            <div ref={checkStageRef} className="todo-check-stage">
-              <svg className="todo-big-check" viewBox="0 0 42 30">
-                <path ref={pathRef} className="todo-big-check-path" d={BIG_CHECK_PATH} />
-              </svg>
-              <svg className="todo-delete-mark" viewBox="0 0 28 28">
-                <path d="M8 8L20 20M20 8L8 20" />
-              </svg>
-              <span ref={sparkRef} className="todo-ink-spark" />
+          {isBusy && (
+            <div
+              ref={veilRef}
+              className="todo-gray-veil"
+              data-tone={isDeleting ? 'delete' : isUndoing ? undoDirection : 'complete'}
+              aria-hidden="true"
+            >
+              <div ref={checkStageRef} className="todo-check-stage">
+                <svg className="todo-big-check" viewBox="0 0 42 30">
+                  <path ref={pathRef} className="todo-big-check-path" d={BIG_CHECK_PATH} />
+                </svg>
+                <svg className="todo-delete-mark" viewBox="0 0 28 28">
+                  <path d="M8 8L20 20M20 8L8 20" />
+                </svg>
+                <span ref={sparkRef} className="todo-ink-spark" />
+              </div>
             </div>
-          </div>
+          )}
         </div>
 
-        <canvas ref={canvasRef} className="todo-fx-canvas" aria-hidden="true" />
+        {isBusy && <canvas ref={canvasRef} className="todo-fx-canvas" aria-hidden="true" />}
       </div>
     </div>
   );
-}
+});

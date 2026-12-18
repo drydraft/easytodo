@@ -76,6 +76,11 @@ export function ToastView() {
 
   const finishHide = useCallback(() => {
     dismissModeRef.current = null;
+    const canvasEl = canvasRef.current;
+    if (canvasEl && (canvasEl.width !== 0 || canvasEl.height !== 0)) {
+      canvasEl.width = 0;
+      canvasEl.height = 0;
+    }
     setEvent(null);
     setDismissMode(null);
     api.hideToast().catch(() => {});
